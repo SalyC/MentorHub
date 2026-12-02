@@ -1,157 +1,115 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
-import { useParams } from "react-router-dom"
+import { useEffect, useRef, useState } from "react"
+import { useParams, Link } from "react-router-dom"
+import { useAuthStore } from "@/store/authStore"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
-import { cn } from "@/lib/utils"
-import { createWsClient, type ConnectionStatus, type WsChatMessage } from "@/lib/wsClient"
-import { useAuthStore } from "@/store/authStore"
-
-const STATUS_LABELS: Record<ConnectionStatus, string> = {
-  connecting: "Подключение...",
-  open: "Подключено",
-  reconnecting: "Переподключение...",
-  closed: "Нет соединения",
-}
-
-function getMockHistory(courseId: string): WsChatMessage[] {
-  return [
-    {
-      id: `${courseId}-welcome`,
-      senderId: "mentor-1",
-      senderName: "Анна Ковалёва",
-      text: "Добро пожаловать в чат курса! Здесь можно задавать вопросы по материалам.",
-      createdAt: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
-    },
-    {
-      id: `${courseId}-question`,
-      senderId: "student-2",
-      senderName: "Михаил",
-      text: "Подскажите, пожалуйста, какой редактор лучше использовать для практики?",
-      createdAt: new Date(Date.now() - 1000 * 60 * 7).toISOString(),
-    },
-    {
-      id: `${courseId}-answer`,
-      senderId: "mentor-1",
-      senderName: "Анна Ковалёва",
-      text: "Подойдет любой редактор с поддержкой TypeScript. В VS Code удобно начать с готовых расширений.",
-      createdAt: new Date(Date.now() - 1000 * 60 * 4).toISOString(),
-    },
-  ]
-}
-
-function formatMessageTime(createdAt: string): string {
-  return new Intl.DateTimeFormat("ru-RU", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(createdAt))
-}
+import { Card } from "@/components/ui/Card"
+import { ArrowLeft } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { apiClient } from "@/lib/apiClient"
+import type { ChatMessage } from "@/types"
 
 export function ChatPage() {
   const { courseId = "" } = useParams<{ courseId: string }>()
+  const user = useAuthStore((state) => state.user)
   const accessToken = useAuthStore((state) => state.accessToken)
-  const currentUser = useAuthStore((state) => state.user)
-  const [messages, setMessages] = useState<WsChatMessage[]>(() => getMockHistory(courseId))
-  const [status, setStatus] = useState<ConnectionStatus>("connecting")
-  const [draft, setDraft] = useState("")
-  const clientRef = useRef<ReturnType<typeof createWsClient> | null>(null)
+
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [input, setInput] = useState("")
+  const [isConnected, setIsConnected] = useState(false)
+  const ws = useRef<WebSocket | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+
+  // Загружаем историю
+  const historyQuery = useQuery({
+    queryKey: ["chat-history", courseId],
+    queryFn: () => apiClient.get<ChatMessage[]>(`/ws/chat/${courseId}/history`), // <-- Используем ChatMessage
+    enabled: !!courseId,
+  })
+
+  useEffect(() => {
+    if (historyQuery.data) {
+      setMessages(historyQuery.data)
+    }
+  }, [historyQuery.data])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
   useEffect(() => {
-    if (!courseId || !accessToken) return
+    if (!accessToken || !courseId) return
+    const wsUrl = `ws://localhost:8080/api/ws/chat/${courseId}?token=${accessToken}`
+    const socket = new WebSocket(wsUrl)
+    ws.current = socket
 
-    const url = `ws://localhost:8080/ws/chat/${encodeURIComponent(courseId)}?token=${encodeURIComponent(accessToken)}`
-    const client = createWsClient(url)
-    clientRef.current = client
-    const unsubscribeMessages = client.onMessage((message) => {
-      setMessages((current) => [...current, message])
-    })
-    const unsubscribeStatus = client.onStatus(setStatus)
-
-    return () => {
-      unsubscribeMessages()
-      unsubscribeStatus()
-      client.close()
-      clientRef.current = null
+    socket.onopen = () => setIsConnected(true)
+    socket.onmessage = (event) => {
+      try {
+        const newMessage = JSON.parse(event.data) as ChatMessage // <-- Используем ChatMessage
+        setMessages((prev) => [...prev, newMessage])
+      } catch (e) {
+        console.error("Failed to parse message:", e)
+      }
     }
+    socket.onclose = () => setIsConnected(false)
+
+    return () => { socket.close() }
   }, [courseId, accessToken])
 
-  function handleSend(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const text = draft.trim()
-    if (!text || status !== "open" || !accessToken) return
-
-    clientRef.current?.send(text)
-    setDraft("")
+  const sendMessage = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!input.trim() || !ws.current || ws.current.readyState !== WebSocket.OPEN) return
+    ws.current.send(JSON.stringify({ content: input }))
+    setInput("")
   }
 
-  if (!accessToken) {
-    return <p className="text-sm text-ink-soft">Войдите в аккаунт, чтобы присоединиться к чату курса.</p>
-  }
+  if (!user) return <p className="text-danger">Войдите, чтобы общаться в чате.</p>
 
   return (
-    <div className="mx-auto flex h-[70vh] min-h-[440px] w-full max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="font-display text-2xl text-ink">Чат курса #{courseId}</h1>
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-2 text-xs font-medium",
-            status === "open" ? "text-pine" : "text-danger",
-          )}
-        >
-          <span
-            className={cn(
-              "h-2 w-2 rounded-full",
-              status === "open" ? "bg-pine" : "bg-danger",
-            )}
-            aria-hidden="true"
-          />
-          {STATUS_LABELS[status]}
+    <div className="mx-auto flex h-[80vh] max-w-3xl flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <Link to={`/courses/${courseId}`}>
+          <Button variant="outline" size="sm" className="gap-2">
+            <ArrowLeft className="h-4 w-4" /> Назад к курсу
+          </Button>
+        </Link>
+        <h1 className="font-display text-2xl text-ink">Чат курса</h1>
+        <span className={`ml-auto flex items-center gap-2 text-xs font-medium ${isConnected ? "text-green-600" : "text-red-500"}`}>
+          <span className={`h-2 w-2 rounded-full ${isConnected ? "bg-green-500" : "bg-red-500"}`} />
+          {isConnected ? "В сети" : "Подключение..."}
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto rounded-md border border-line bg-card p-4" aria-live="polite">
-        {messages.length === 0 ? (
-          <p className="text-sm text-ink-faint">Сообщений пока нет. Начните обсуждение курса.</p>
-        ) : (
-          <ul className="flex flex-col gap-4">
-            {messages.map((message) => {
-              const isOwn = message.senderId === currentUser?.id
-              return (
-                <li key={message.id} className={cn("flex flex-col", isOwn ? "items-end" : "items-start")}>
-                  <div className={cn("flex max-w-[85%] flex-col", isOwn ? "items-end" : "items-start")}>
-                    <span className="text-xs text-ink-faint">
-                      {message.senderName} · {formatMessageTime(message.createdAt)}
-                    </span>
-                    <span
-                      className={cn(
-                        "mt-1 rounded-md px-3 py-2 text-sm leading-6",
-                        isOwn ? "bg-pine text-white" : "bg-muted text-ink",
-                      )}
-                    >
-                      {message.text}
-                    </span>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+      <Card className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-gray-50">
+        {messages.length === 0 && (
+          <p className="text-center text-sm text-ink-faint mt-10">Сообщений пока нет. Начните общение!</p>
         )}
+        {messages.map((msg) => {
+          const isOwn = msg.sender_id === user.id
+          return (
+            <div key={msg.id} className={`flex flex-col max-w-[75%] ${isOwn ? "self-end items-end" : "self-start items-start"}`}>
+              <span className="text-xs text-ink-faint mb-1">
+                {/* ИСПРАВЛЕНА СТРОКА 116 */}
+                {isOwn ? "Вы" : msg.sender_email || "Студент"} • {new Date(msg.created_at).toLocaleTimeString("ru-RU", { hour: '2-digit', minute: '2-digit' })}
+              </span>
+              <div className={`rounded-lg px-4 py-2 text-sm ${isOwn ? "bg-pine text-white" : "bg-white border text-ink"}`}>
+                {msg.content}
+              </div>
+            </div>
+          )
+        })}
         <div ref={bottomRef} />
-      </div>
+      </Card>
 
-      <form className="flex gap-2" onSubmit={handleSend}>
-        <Input
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="Написать сообщение..."
-          aria-label="Сообщение"
-          disabled={status !== "open"}
+      <form onSubmit={sendMessage} className="flex gap-2">
+        <Input 
+          placeholder="Написать сообщение..." 
+          value={input} 
+          onChange={(e) => setInput(e.target.value)}
+          disabled={!isConnected}
         />
-        <Button type="submit" disabled={!draft.trim() || status !== "open"}>
+        <Button type="submit" disabled={!isConnected || !input.trim()}>
           Отправить
         </Button>
       </form>

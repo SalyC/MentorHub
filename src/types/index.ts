@@ -83,9 +83,9 @@ export interface Notification {
 
 export interface ChatMessage {
   id: string
-  courseId: string
-  senderId: string
-  senderName: string
-  text: string
-  createdAt: string
+  course_id: string
+  sender_id: string
+  sender_email: string
+  content: string
+  created_at: string
 }

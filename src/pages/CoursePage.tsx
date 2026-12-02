@@ -81,7 +81,7 @@ export function CoursePage() {
   const handleAddModule = (e: React.FormEvent) => { e.preventDefault(); addModuleMutation.mutate({ title: modTitle, content: modContent, order_index: Number(modOrder) }) }
   const handleCreateAssignment = (e: React.FormEvent) => { e.preventDefault(); createAssignmentMutation.mutate({ course_id: id, title: assignTitle, description: assignDesc, max_score: Number(assignMaxScore), deadline: new Date(assignDeadline).toISOString() }) }
   const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); submitAssignmentMutation.mutate({ assignment_id: activeAssignmentId, content: submitContent }) }
-  const handleGrade = (e: React.FormEvent) => { e.preventDefault(); gradeSubmissionMutation.mutate({ id: activeSubmissionId, score: Number(gradeScore), feedback: gradeFeedback }) }
+  // const handleGrade = (e: React.FormEvent) => { e.preventDefault(); gradeSubmissionMutation.mutate({ id: activeSubmissionId, score: Number(gradeScore), feedback: gradeFeedback }) }
 
   if (courseQuery.isLoading) return <CourseSkeleton />
   if (courseQuery.isError || !courseQuery.data) return <p className="text-danger">Курс не найден</p>
