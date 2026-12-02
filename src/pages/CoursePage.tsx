@@ -1,176 +1,227 @@
 import { useParams } from "react-router-dom"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { BookOpen, Plus } from "lucide-react"
+import { Plus, Clock, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { Card, CardContent } from "@/components/ui/Card"
+import { Input } from "@/components/ui/Input"
 import { apiClient } from "@/lib/apiClient"
-import type { Course, Module } from "@/types"
+import type { Course, Module, Assignment, Submission } from "@/types"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useAuthStore } from "@/store/authStore"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/Dialog"
-import { Input } from "@/components/ui/Input"
-
-
 
 export function CoursePage() {
   const { id = "" } = useParams<{ id: string }>()
   const user = useAuthStore((state) => state.user)
   const queryClient = useQueryClient()
-  const [title, setTitle] = useState("")
-  const [content, setContent] = useState("")
-  const [orderIndex, setOrderIndex] = useState("")
-  const [isOpen, setIsOpen] = useState(false)
-  const addModuleMutation = useMutation({
-    mutationFn: (payload: { title: string; content: string; order_index: number }) =>
-      apiClient.post(`/courses/${id}/modules`, payload),
-    onSuccess: () => {
-      setTitle("")
-      setContent("")
-      setOrderIndex("")
-      setIsOpen(false)
-      queryClient.invalidateQueries({ queryKey: ["modules", id] })
-      toast.success("Модуль успешно добавлен!")
-    },
-    onError: () => {
-      toast.error("Ошибка при создании модуля. Проверьте права.")
-    }
+
+  // --- Стейты для Модулей ---
+  const [isModuleOpen, setIsModuleOpen] = useState(false)
+  const [modTitle, setModTitle] = useState("")
+  const [modContent, setModContent] = useState("")
+  const [modOrder, setModOrder] = useState("")
+
+  // --- Стейты для Создания Заданий ---
+  const [isAssignOpen, setIsAssignOpen] = useState(false)
+  const [assignTitle, setAssignTitle] = useState("")
+  const [assignDesc, setAssignDesc] = useState("")
+  const [assignMaxScore, setAssignMaxScore] = useState("100")
+  const [assignDeadline, setAssignDeadline] = useState("")
+
+  // --- Стейты для Сдачи Работы (Студент) ---
+  const [isSubmitOpen, setIsSubmitOpen] = useState(false)
+  const [submitContent, setSubmitContent] = useState("")
+  const [activeAssignmentId, setActiveAssignmentId] = useState("")
+
+  // --- Стейты для Проверки Работ (Ментор) ---
+  const [isGradeOpen, setIsGradeOpen] = useState(false)
+  const [gradeScore, setGradeScore] = useState("")
+  const [gradeFeedback, setGradeFeedback] = useState("")
+  const [activeSubmissionId, setActiveSubmissionId] = useState("")
+
+  // --- Запросы ---
+  const courseQuery = useQuery({ queryKey: ["course", id], queryFn: () => apiClient.get<Course>(`/courses/${id}`) })
+  const modulesQuery = useQuery({ queryKey: ["modules", id], queryFn: () => apiClient.get<Module[]>(`/courses/${id}/modules`) })
+  const assignmentsQuery = useQuery({ queryKey: ["assignments", id], queryFn: () => apiClient.get<Assignment[]>(`/assignments?course_id=${id}`) })
+  
+  // Запрос на получение решений (работает только когда ментор открыл модалку проверки)
+  const submissionsQuery = useQuery({
+    queryKey: ["submissions", activeAssignmentId],
+    queryFn: () => apiClient.get<Submission[]>(`/submissions?assignment_id=${activeAssignmentId}`),
+    enabled: isGradeOpen && !!activeAssignmentId,
   })
 
-const handleAddModule = (e: React.FormEvent) => {
-  e.preventDefault()
-  addModuleMutation.mutate({ 
-    title, 
-    content, 
-    order_index: Number(orderIndex) // ! Бэкенд ждет int, а input отдает string
+  // --- Мутации ---
+  const addModuleMutation = useMutation({
+    mutationFn: (payload: { title: string; content: string; order_index: number }) => apiClient.post(`/courses/${id}/modules`, payload),
+    onSuccess: () => { setModTitle(""); setModContent(""); setModOrder(""); setIsModuleOpen(false); queryClient.invalidateQueries({ queryKey: ["modules", id] }); toast.success("Модуль добавлен!") },
+    onError: () => toast.error("Ошибка при создании модуля"),
   })
-}
-  const courseQueryKey = ["course", id] as const
-  const courseQuery = useQuery({ 
-    queryKey: courseQueryKey, 
-    queryFn: () => apiClient.get<Course>(`/courses/${id}`) 
+
+  const createAssignmentMutation = useMutation({
+    mutationFn: (payload: any) => apiClient.post("/assignments", payload),
+    onSuccess: () => { setAssignTitle(""); setAssignDesc(""); setAssignMaxScore("100"); setAssignDeadline(""); setIsAssignOpen(false); queryClient.invalidateQueries({ queryKey: ["assignments", id] }); toast.success("Задание создано!") },
+    onError: () => toast.error("Ошибка при создании задания"),
   })
-  const modulesQuery = useQuery({
-    queryKey: ["modules", id],
-    queryFn: () => apiClient.get<Module[]>(`/courses/${id}/modules`),
+
+  const submitAssignmentMutation = useMutation({
+    mutationFn: (payload: { assignment_id: string; content: string }) => apiClient.post("/submissions", payload),
+    onSuccess: () => { setSubmitContent(""); setIsSubmitOpen(false); toast.success("Работа успешно сдана!") },
+    onError: () => toast.error("Ошибка при сдаче работы"),
   })
-  
+
+  const gradeSubmissionMutation = useMutation({
+    mutationFn: (payload: { id: string; score: number; feedback: string }) => apiClient.post(`/submissions/${payload.id}/grade`, { score: payload.score, feedback: payload.feedback }),
+    onSuccess: () => { setGradeScore(""); setGradeFeedback(""); setActiveSubmissionId(""); queryClient.invalidateQueries({ queryKey: ["submissions", activeAssignmentId] }); toast.success("Оценка выставлена!") },
+    onError: () => toast.error("Ошибка при выставлении оценки"),
+  })
+
+  // --- Обработчики ---
+  const handleAddModule = (e: React.FormEvent) => { e.preventDefault(); addModuleMutation.mutate({ title: modTitle, content: modContent, order_index: Number(modOrder) }) }
+  const handleCreateAssignment = (e: React.FormEvent) => { e.preventDefault(); createAssignmentMutation.mutate({ course_id: id, title: assignTitle, description: assignDesc, max_score: Number(assignMaxScore), deadline: new Date(assignDeadline).toISOString() }) }
+  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); submitAssignmentMutation.mutate({ assignment_id: activeAssignmentId, content: submitContent }) }
+  const handleGrade = (e: React.FormEvent) => { e.preventDefault(); gradeSubmissionMutation.mutate({ id: activeSubmissionId, score: Number(gradeScore), feedback: gradeFeedback }) }
+
   if (courseQuery.isLoading) return <CourseSkeleton />
-  if (courseQuery.isError || !courseQuery.data) {
-    return (
-      <p className="rounded border border-danger-50 bg-danger-50 p-4 text-sm text-danger" role="alert">
-        Не удалось загрузить курс. Возможно, он больше недоступен.
-      </p>
-    )
-  }
-  
+  if (courseQuery.isError || !courseQuery.data) return <p className="text-danger">Курс не найден</p>
 
   const course = courseQuery.data
+  const isMentor = user?.role === "mentor" || user?.role === "admin"
+
   return (
     <div className="flex flex-col gap-8">
+      {/* Шапка курса */}
       <section className="grid gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] md:items-center">
-        <img 
-          src={course.cover_url || "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=1000&auto=format&fit=crop"} 
-          onError={(e) => {
-            e.currentTarget.src = "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=1000&auto=format&fit=crop";
-          }}
-          alt={course.title} 
-          className="aspect-[16/9] w-full object-cover" 
-        />
+        <img src={course.cover_url || "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=1000"} alt={course.title} className="aspect-[16/9] w-full rounded-md object-cover" />
         <div className="flex flex-col items-start gap-4">
-          <div>
-            <p className="text-sm text-ink-faint">Ментор: {course.mentor_id}</p>
-            <h1 className="mt-2 font-display text-3xl text-ink">{course.title}</h1>
-          </div>
+          <h1 className="mt-2 font-display text-3xl text-ink">{course.title}</h1>
           <p className="leading-7 text-ink-soft">{course.description}</p>
-          <p className="text-sm text-ink-faint">{0} студентов уже учатся на курсе</p>
-          <Button disabled>
-            Скоро
-          </Button>
         </div>
       </section>
 
+      {/* Секция Модулей */}
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl text-ink">Модули курса</h2>
-
-          {/* Показываем кнопку только ментору или админу */}
-          {(user?.role === "mentor" || user?.role === "admin") && (
-            <Dialog open={isOpen} onOpenChange={setIsOpen}>
-              <DialogTrigger asChild>
-                <Button className="gap-2">
-                  <Plus className="h-4 w-4" /> Добавить модуль
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-[425px]">
-                <DialogHeader>
-                  <DialogTitle>Новый модуль</DialogTitle>
-                </DialogHeader>
+          {isMentor && (
+            <Dialog open={isModuleOpen} onOpenChange={setIsModuleOpen}>
+              <DialogTrigger asChild><Button className="gap-2"><Plus className="h-4 w-4" /> Добавить модуль</Button></DialogTrigger>
+              <DialogContent>
+                <DialogHeader><DialogTitle>Новый модуль</DialogTitle></DialogHeader>
                 <form onSubmit={handleAddModule} className="flex flex-col gap-4 mt-4">
-                  <Input 
-                    placeholder="Название модуля" 
-                    value={title} 
-                    onChange={(e) => setTitle(e.target.value)} 
-                    required 
-                  />
-                  <Input 
-                    placeholder="Содержание (текст)" 
-                    value={content} 
-                    onChange={(e) => setContent(e.target.value)} 
-                    required 
-                  />
-                  <Input 
-                    type="number" // Чтобы вводились только цифры
-                    placeholder="Порядковый номер (1, 2, 3...)" 
-                    value={orderIndex} 
-                    onChange={(e) => setOrderIndex(e.target.value)} 
-                    required 
-                  />
-                  <Button type="submit" disabled={addModuleMutation.isPending}>
-                    {addModuleMutation.isPending ? "Создание..." : "Создать модуль"}
-                  </Button>
+                  <Input placeholder="Название" value={modTitle} onChange={(e) => setModTitle(e.target.value)} required />
+                  <Input placeholder="Контент" value={modContent} onChange={(e) => setModContent(e.target.value)} required />
+                  <Input type="number" placeholder="Порядковый номер" value={modOrder} onChange={(e) => setModOrder(e.target.value)} required />
+                  <Button type="submit" disabled={addModuleMutation.isPending}>Создать</Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {modulesQuery.data?.map((module, index) => (
+            <Card key={module.id}>
+              <CardContent className="flex gap-4 p-5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-pine-50 text-sm font-medium text-pine">{module.order_index || index + 1}</span>
+                <div><h3 className="font-display text-lg text-ink">{module.title}</h3><p className="mt-1 text-sm leading-6 text-ink-soft">{module.content}</p></div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      {/* Секция Заданий */}
+      <section className="flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-2xl text-ink">Задания</h2>
+          {isMentor && (
+            <Dialog open={isAssignOpen} onOpenChange={setIsAssignOpen}>
+              <DialogTrigger asChild><Button className="gap-2" variant="outline"><Plus className="h-4 w-4" /> Создать задание</Button></DialogTrigger>
+              <DialogContent>
+                <DialogHeader><DialogTitle>Новое задание</DialogTitle></DialogHeader>
+                <form onSubmit={handleCreateAssignment} className="flex flex-col gap-4 mt-4">
+                  <Input placeholder="Название" value={assignTitle} onChange={(e) => setAssignTitle(e.target.value)} required />
+                  <Input placeholder="Описание" value={assignDesc} onChange={(e) => setAssignDesc(e.target.value)} required />
+                  <Input type="number" placeholder="Максимальный балл" value={assignMaxScore} onChange={(e) => setAssignMaxScore(e.target.value)} required />
+                  <div className="flex flex-col gap-1"><label className="text-sm text-ink-soft">Дедлайн</label><Input type="datetime-local" value={assignDeadline} onChange={(e) => setAssignDeadline(e.target.value)} required /></div>
+                  <Button type="submit" disabled={createAssignmentMutation.isPending}>Создать</Button>
                 </form>
               </DialogContent>
             </Dialog>
           )}
         </div>
         
-        <div className="grid gap-3 sm:grid-cols-2">
-          {modulesQuery.data?.map((module, index) => (
-            <Card key={module.id}>
-              <CardContent className="flex gap-4 p-5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-pine-50 text-sm font-medium text-pine">
-                  {module.order_index || index + 1}
-                </span>
+        <div className="grid gap-3">
+          {assignmentsQuery.data?.length === 0 && <p className="text-sm text-ink-faint">Заданий пока нет.</p>}
+          {assignmentsQuery.data?.map((assignment) => (
+            <Card key={assignment.id}>
+              <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5">
                 <div>
-                  <h3 className="font-display text-lg text-ink">{module.title}</h3>
-                  <p className="mt-1 text-sm leading-6 text-ink-soft">{module.content}</p>
+                  <h3 className="font-display text-lg text-ink">{assignment.title}</h3>
+                  <p className="mt-1 text-sm text-ink-soft">{assignment.description}</p>
+                  <div className="mt-2 flex items-center gap-4 text-xs text-ink-faint">
+                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> Дедлайн: {new Date(assignment.deadline).toLocaleString("ru-RU")}</span>
+                    <span>Макс. балл: {assignment.max_score}</span>
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  {!isMentor ? (
+                    <Button variant="primary" onClick={() => { setActiveAssignmentId(assignment.id); setIsSubmitOpen(true); }}>Сдать работу</Button>
+                  ) : (
+                    <Button variant="outline" onClick={() => { setActiveAssignmentId(assignment.id); setIsGradeOpen(true); }}>Проверить работы</Button>
+                  )}
                 </div>
               </CardContent>
             </Card>
           ))}
         </div>
       </section>
+
+      {/* МОДАЛКА: Сдача работы студентом */}
+      <Dialog open={isSubmitOpen} onOpenChange={setIsSubmitOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Сдача работы</DialogTitle></DialogHeader>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-4">
+            <textarea className="w-full rounded border border-line p-3 text-sm" rows={6} placeholder="Введите текст решения или ссылку на GitHub..." value={submitContent} onChange={(e) => setSubmitContent(e.target.value)} required />
+            <Button type="submit" disabled={submitAssignmentMutation.isPending}>Отправить</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* МОДАЛКА: Проверка работ ментором */}
+      <Dialog open={isGradeOpen} onOpenChange={setIsGradeOpen}>
+        <DialogContent className="sm:max-w-[600px]">
+          <DialogHeader><DialogTitle>Решения студентов</DialogTitle></DialogHeader>
+          <div className="flex flex-col gap-4 mt-4 max-h-[60vh] overflow-y-auto">
+            {submissionsQuery.isLoading && <p className="text-sm text-ink-faint">Загрузка решений...</p>}
+            {submissionsQuery.data?.length === 0 && <p className="text-sm text-ink-faint">Никто еще не сдал эту работу.</p>}
+            
+            {submissionsQuery.data?.map((sub) => (
+              <div key={sub.id} className="rounded border p-4 bg-gray-50 flex flex-col gap-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-ink-faint">Студент ID: {sub.student_id}</span>
+                  {sub.score !== null && <span className="text-sm font-bold text-green-600 flex items-center gap-1"><CheckCircle2 className="h-4 w-4"/> Оценено: {sub.score}</span>}
+                </div>
+                <p className="text-sm bg-white p-3 rounded border">{sub.content}</p>
+                
+                {sub.score === null && (
+                  <form onSubmit={(e) => { e.preventDefault(); gradeSubmissionMutation.mutate({ id: sub.id, score: Number(gradeScore), feedback: gradeFeedback }); }} className="flex flex-col gap-2 mt-2">
+                    <div className="flex gap-2">
+                      <Input type="number" placeholder="Оценка" className="w-24" value={gradeScore} onChange={(e) => { setGradeScore(e.target.value); setActiveSubmissionId(sub.id); }} required />
+                      <Input placeholder="Комментарий" value={gradeFeedback} onChange={(e) => { setGradeFeedback(e.target.value); setActiveSubmissionId(sub.id); }} />
+                    </div>
+                    <Button type="submit" size="sm" disabled={gradeSubmissionMutation.isPending}>Оценить</Button>
+                  </form>
+                )}
+                {sub.feedback && <p className="text-xs text-ink-soft mt-1">Комментарий: {sub.feedback}</p>}
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-function CourseSkeleton() {
-  return (
-    <div className="animate-pulse space-y-8" aria-label="Загрузка курса">
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="aspect-[16/9] rounded-md bg-muted" />
-        <div className="space-y-4 py-4">
-          <div className="h-4 w-1/3 rounded bg-muted" />
-          <div className="h-10 w-4/5 rounded bg-muted" />
-          <div className="h-20 rounded bg-muted" />
-          <div className="h-10 w-32 rounded bg-muted" />
-        </div>
-      </div>
-      <div className="flex items-center gap-3">
-        <BookOpen className="h-5 w-5 text-ink-faint" />
-        <div className="h-7 w-40 rounded bg-muted" />
-      </div>
-    </div>
-  )
-}
+function CourseSkeleton() { return <div className="animate-pulse space-y-8"><div className="h-64 rounded bg-muted" /></div> }
