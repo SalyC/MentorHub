@@ -22,6 +22,7 @@ type AppConfig struct {
 	CoursePort  int
 	GradePort   int
 	LogLevel    string
+	ChatPort    int
 }
 
 type DBConfig struct {
@@ -80,6 +81,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app config: %w", err)
 	}
+	chatPort, err := getEnvInt("CHAT_PORT")
+	if err != nil {
+		return nil, fmt.Errorf("app config: %w", err)
+	}
 	app := AppConfig{
 		Env:         getEnvDefault("APP_ENV", "development"),
 		Port:        appPort,
@@ -87,6 +92,7 @@ func Load() (*Config, error) {
 		LogLevel:    getEnvDefault("LOG_LEVEL", "info"),
 		CoursePort:  coursePort,
 		GradePort:   gradePort,
+		ChatPort:    chatPort,
 	}
 
 	dbHost, err := getEnv("DB_HOST")

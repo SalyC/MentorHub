@@ -32,6 +32,9 @@ func main() {
 	}
 	courseProxy := httputil.NewSingleHostReverseProxy(courseURL)
 
+	chatURL, _ := url.Parse(fmt.Sprintf("http://localhost:%d", cfg.App.ChatPort))
+	chatProxy := httputil.NewSingleHostReverseProxy(chatURL)
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/api/auth/", func(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +66,10 @@ func main() {
 	mux.HandleFunc("/api/submissions/", func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
 		gradeProxy.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/api/ws/chat/", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
+		chatProxy.ServeHTTP(w, r)
 	})
 
 	addr := fmt.Sprintf(":%d", cfg.App.GatewayPort)
