@@ -33,17 +33,6 @@ export interface AuthTokens {
   accessToken: string
 }
 
-export interface Course {
-  id: string
-  title: string
-  description: string
-  mentorId: string
-  mentorName: string
-  coverUrl?: string
-  enrolled: boolean
-  modulesCount: number
-}
-
 export interface CourseModule {
   id: string
   courseId: string
@@ -64,20 +53,24 @@ export type AssignmentStatus = "not_submitted" | "submitted" | "graded"
 
 export interface Assignment {
   id: string
-  courseId: string
+  course_id: string
   title: string
   description: string
-  status: AssignmentStatus
-  grade?: number
-  dueDate?: string
+  max_score: number
+  deadline: string
+  created_at: string
+  updated_at: string
 }
 
 export interface Submission {
   id: string
-  assignmentId: string
-  text?: string
-  fileUrl?: string
-  submittedAt: string
+  assignment_id: string
+  student_id: string
+  content: string
+  score: number | null
+  feedback: string | null
+  submitted_at: string
+  graded_at: string | null
 }
 
 export interface Notification {
