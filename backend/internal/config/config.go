@@ -8,11 +8,12 @@ import (
 )
 
 type Config struct {
-	App   AppConfig
-	DB    DBConfig
-	Redis RedisConfig
-	Kafka KafkaConfig
-	JWT   JWTConfig
+	App      AppConfig
+	DB       DBConfig
+	Redis    RedisConfig
+	Kafka    KafkaConfig
+	JWT      JWTConfig
+	Telegram TelegramConfig
 }
 
 type AppConfig struct {
@@ -49,6 +50,10 @@ type JWTConfig struct {
 	Secret     string
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
+}
+
+type TelegramConfig struct {
+	BotToken string
 }
 
 func (c DBConfig) DSN() string {
@@ -169,11 +174,20 @@ func Load() (*Config, error) {
 		RefreshTTL: refreshTTL,
 	}
 
+	telegramToken, err := getEnv("TELEGRAM_BOT_TOKEN")
+	if err != nil {
+		return nil, fmt.Errorf("telegram config: %w", err)
+	}
+	telegramCfg := TelegramConfig{
+		BotToken: telegramToken,
+	}
+
 	return &Config{
-		App:   app,
-		DB:    db,
-		Redis: redisCfg,
-		Kafka: kafkaCfg,
-		JWT:   jwtCfg,
+		App:      app,
+		DB:       db,
+		Redis:    redisCfg,
+		Kafka:    kafkaCfg,
+		JWT:      jwtCfg,
+		Telegram: telegramCfg,
 	}, nil
 }
