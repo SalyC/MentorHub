@@ -28,6 +28,7 @@ func main() {
 	defer dbConn.Close()
 
 	tm := auth.NewTokenManager(cfg.JWT.Secret, cfg.JWT.AccessTTL, cfg.JWT.RefreshTTL)
+	userRepo := auth.NewPostgresUserRepository(dbConn)
 
 	repo := course.NewCourseRepository(dbConn)
 	svc := course.NewService(repo)
@@ -35,10 +36,14 @@ func main() {
 	mux := http.NewServeMux()
 
 	//TODO:! ЗАЩИЩЕННЫЕ МАРШРУТЫ (онли авторизованные)
-	authenticated := course.AuthMiddleware(tm)
+	authenticated := course.AuthMiddleware(tm, userRepo)
 	mentorOrAdmin := course.RequireRoles(auth.RoleMentor, auth.RoleAdmin)
+	student := course.RequireRoles(auth.RoleStudent)
 	mux.Handle("POST /courses", authenticated(mentorOrAdmin(http.HandlerFunc(handler.CreateCourse))))
 	mux.Handle("POST /courses/{courseID}/modules", authenticated(mentorOrAdmin(http.HandlerFunc(handler.AddModule))))
+	mux.Handle("POST /courses/{courseID}/enroll", authenticated(student(http.HandlerFunc(handler.Enroll))))
+	mux.Handle("GET /courses/enrollments/mine", authenticated(student(http.HandlerFunc(handler.GetMyEnrollments))))
+	mux.Handle("GET /courses/{courseID}/enrollments", authenticated(mentorOrAdmin(http.HandlerFunc(handler.GetCourseEnrollments))))
 
 	//TODO:! ПУБЛИЧНЫЕ МАРШРУТЫ (абсолютли все имеют доступ)
 	mux.HandleFunc("GET /courses", handler.GetCourses)

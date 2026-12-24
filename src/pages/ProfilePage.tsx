@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { apiClient } from "@/lib/apiClient"
 import { useAuth } from "@/hooks/useAuth"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card"
@@ -10,6 +10,13 @@ export function ProfilePage() {
   const { user } = useAuth()
   const [telegramLink, setTelegramLink] = useState<{ code: string; bot_url: string } | null>(null)
 
+  const profileQuery = useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: () => apiClient.get<{ telegram_linked: boolean }>("/auth/me"),
+    enabled: !!user,
+    refetchInterval: (query) =>
+      telegramLink && !query.state.data?.telegram_linked ? 5000 : false,
+  })
   const requestTelegramCodeMutation = useMutation({
     mutationFn: () => apiClient.get<{ code: string; bot_url: string }>("/auth/telegram/link"),
     onSuccess: (data) => setTelegramLink(data),
@@ -42,7 +49,7 @@ export function ProfilePage() {
           <CardTitle>Telegram</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {user.telegramLinked ? (
+          {(profileQuery.data?.telegram_linked ?? user.telegramLinked) ? (
             <p className="text-sm text-pine">Telegram уже привязан к аккаунту.</p>
           ) : (
             <>
@@ -72,6 +79,11 @@ export function ProfilePage() {
               {requestTelegramCodeMutation.isError && (
                 <p className="text-sm text-danger" role="alert">
                   Не удалось получить код. Попробуйте ещё раз.
+                </p>
+              )}
+              {profileQuery.isError && (
+                <p className="text-sm text-danger" role="alert">
+                  Не удалось проверить статус привязки Telegram.
                 </p>
               )}
             </>

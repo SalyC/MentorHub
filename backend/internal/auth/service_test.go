@@ -31,6 +31,18 @@ func (m *mockUserRepository) GetByEmail(ctx context.Context, email string) (*Use
 func (m *mockUserRepository) GetByID(ctx context.Context, ID uuid.UUID) (*User, error) {
 	return m.user, m.err
 }
+func (m *mockUserRepository) ListUsers(ctx context.Context) ([]AdminUser, error) {
+	return nil, nil
+}
+func (m *mockUserRepository) GetAdminStats(ctx context.Context) (AdminStats, error) {
+	return AdminStats{}, nil
+}
+func (m *mockUserRepository) UpdateRole(ctx context.Context, id uuid.UUID, role Role) error {
+	return nil
+}
+func (m *mockUserRepository) SetBlocked(ctx context.Context, id uuid.UUID, blocked bool) error {
+	return nil
+}
 func (m *mockUserRepository) SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error {
 	return nil
 }
@@ -152,4 +164,13 @@ func TestLogin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAdminChangesRejectInvalidRoleAndSelfLockout(t *testing.T) {
+	userID := uuid.New()
+	service := NewService(&mockUserRepository{}, nil, nil, nil, 0)
+
+	assert.ErrorIs(t, service.UpdateUserRole(context.Background(), userID, uuid.New(), "owner"), ErrInvalidRole)
+	assert.ErrorIs(t, service.UpdateUserRole(context.Background(), userID, userID, RoleStudent), ErrCannotModifySelf)
+	assert.ErrorIs(t, service.SetUserBlocked(context.Background(), userID, userID, true), ErrCannotModifySelf)
 }

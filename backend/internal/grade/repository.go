@@ -24,6 +24,8 @@ const (
 	queryInsertSubmission = `INSERT INTO submissions (id, assignment_id, student_id, content, submitted_at) VALUES (:id, :assignment_id, :student_id, :content, :submitted_at)`
 
 	querySelectSubmissionsByAssignmentID = `SELECT * FROM submissions WHERE assignment_id = $1 ORDER BY submitted_at ASC`
+	queryAssignmentCourseID              = `SELECT course_id FROM assignments WHERE id = $1`
+	queryStudentEnrolled                 = `SELECT EXISTS (SELECT 1 FROM enrollments WHERE course_id = $1 AND student_id = $2)`
 	querySubmissionGradeInfo             = `SELECT a.max_score, c.mentor_id FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id WHERE s.id = $1`
 	queryAssignmentMentorID              = `SELECT c.mentor_id FROM assignments a JOIN courses c ON c.id = a.course_id WHERE a.id = $1`
 	queryCourseMentorID                  = `SELECT mentor_id FROM courses WHERE id = $1`
@@ -49,6 +51,22 @@ func (r *GradeRepository) GetAssignmentsByCourseID(ctx context.Context, courseID
 		return nil, fmt.Errorf("select assignment: %w", err)
 	}
 	return assignments, nil
+}
+
+func (r *GradeRepository) GetAssignmentCourseID(ctx context.Context, assignmentID uuid.UUID) (uuid.UUID, error) {
+	var courseID uuid.UUID
+	if err := r.db.GetContext(ctx, &courseID, queryAssignmentCourseID, assignmentID); err != nil {
+		return uuid.Nil, fmt.Errorf("get assignment course ID: %w", err)
+	}
+	return courseID, nil
+}
+
+func (r *GradeRepository) IsStudentEnrolled(ctx context.Context, courseID, studentID uuid.UUID) (bool, error) {
+	var enrolled bool
+	if err := r.db.GetContext(ctx, &enrolled, queryStudentEnrolled, courseID, studentID); err != nil {
+		return false, fmt.Errorf("check student enrollment: %w", err)
+	}
+	return enrolled, nil
 }
 
 func (r *GradeRepository) CreateSubmission(ctx context.Context, submission *Submission) error {

@@ -32,13 +32,14 @@ func main() {
 	defer producer.Close()
 
 	tm := auth.NewTokenManager(cfg.JWT.Secret, cfg.JWT.AccessTTL, cfg.JWT.RefreshTTL)
+	userRepo := auth.NewPostgresUserRepository(dbConn)
 
 	repo := grade.NewGradeRepository(dbConn)
 	svc := grade.NewService(repo, producer)
 	handler := grade.NewHandler(svc)
 	mux := http.NewServeMux()
 
-	authenticated := course.AuthMiddleware(tm)
+	authenticated := course.AuthMiddleware(tm, userRepo)
 	mentorOrAdmin := course.RequireRoles(auth.RoleMentor, auth.RoleAdmin)
 	student := course.RequireRoles(auth.RoleStudent)
 	mux.Handle("POST /assignments", authenticated(mentorOrAdmin(http.HandlerFunc(handler.CreateAssignment))))

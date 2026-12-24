@@ -53,13 +53,21 @@ func main() {
 	authHandler := auth.NewHandler(authService)
 
 	r := chi.NewRouter()
+	authenticated := course.AuthMiddleware(tokenManager, userRepo)
+	adminOnly := course.RequireRoles(auth.RoleAdmin)
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", authHandler.Register)
 		r.Post("/login", authHandler.Login)
 		r.Post("/refresh", authHandler.Refresh)
 		r.Post("/logout", authHandler.Logout)
 
-		r.With(course.AuthMiddleware(tokenManager)).Get("/telegram/link", authHandler.GetTelegramLink)
+		r.With(authenticated).Get("/me", authHandler.GetMe)
+		r.With(authenticated).Get("/telegram/link", authHandler.GetTelegramLink)
+
+		r.With(authenticated, adminOnly).Get("/admin/users", authHandler.ListAdminUsers)
+		r.With(authenticated, adminOnly).Get("/admin/stats", authHandler.GetAdminStats)
+		r.With(authenticated, adminOnly).Put("/admin/users/{userID}/role", authHandler.UpdateAdminUserRole)
+		r.With(authenticated, adminOnly).Put("/admin/users/{userID}/block", authHandler.SetAdminUserBlocked)
 	})
 
 	addr := fmt.Sprintf(":%d", cfg.App.Port)

@@ -1,20 +1,38 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/Button"
 import { Card, CardContent } from "@/components/ui/Card"
 import { Input } from "@/components/ui/Input"
 import { apiClient } from "@/lib/apiClient"
+import { useAuthStore } from "@/store/authStore"
+import { toast } from "sonner"
 import type { Course } from "@/types"
 
 const coursesQueryKey = ["courses"] as const
+const enrollmentsQueryKey = ["course-enrollments", "mine"] as const
 
 export function HomePage() {
   const [search, setSearch] = useState("")
-  
+  const user = useAuthStore((state) => state.user)
+  const queryClient = useQueryClient()
+
   const coursesQuery = useQuery({
     queryKey: coursesQueryKey,
     queryFn: () => apiClient.get<Course[]>("/courses"),
+  })
+  const enrollmentsQuery = useQuery({
+    queryKey: enrollmentsQueryKey,
+    queryFn: () => apiClient.get<string[]>("/courses/enrollments/mine"),
+    enabled: user?.role === "student",
+  })
+  const enrollMutation = useMutation({
+    mutationFn: (courseID: string) => apiClient.post(`/courses/${courseID}/enroll`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: enrollmentsQueryKey })
+      toast.success("Вы записались на курс")
+    },
+    onError: () => toast.error("Не удалось записаться на курс"),
   })
 
   const filteredCourses = coursesQuery.data?.filter((course) =>
@@ -51,7 +69,15 @@ export function HomePage() {
       {coursesQuery.isSuccess && filteredCourses && filteredCourses.length > 0 && (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {filteredCourses.map((course) => (
-            <CourseCard key={course.id} course={course} />
+            <CourseCard
+              key={course.id}
+              course={course}
+              isStudent={user?.role === "student"}
+              isEnrolled={enrollmentsQuery.data?.includes(course.id) ?? false}
+              isEnrollmentStatusLoading={enrollmentsQuery.isLoading || enrollmentsQuery.isError}
+              isEnrolling={enrollMutation.isPending && enrollMutation.variables === course.id}
+              onEnroll={() => enrollMutation.mutate(course.id)}
+            />
           ))}
         </div>
       )}
@@ -59,7 +85,21 @@ export function HomePage() {
   )
 }
 
-function CourseCard({ course }: { course: Course }) {
+function CourseCard({
+  course,
+  isStudent,
+  isEnrolled,
+  isEnrollmentStatusLoading,
+  isEnrolling,
+  onEnroll,
+}: {
+  course: Course
+  isStudent: boolean
+  isEnrolled: boolean
+  isEnrollmentStatusLoading: boolean
+  isEnrolling: boolean
+  onEnroll: () => void
+}) {
   return (
     <Card className="group flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
       <Link to={`/courses/${course.id}`} className="flex flex-1 flex-col focus-visible:outline-none">
@@ -79,6 +119,17 @@ function CourseCard({ course }: { course: Course }) {
           <span className="mt-auto text-sm font-medium text-pine">Подробнее о курсе →</span>
         </CardContent>
       </Link>
+      {isStudent && (
+        <div className="px-5 pb-5">
+          {isEnrolled ? (
+            <span className="text-sm font-medium text-pine">Вы записаны на курс</span>
+          ) : (
+            <Button className="w-full" disabled={isEnrollmentStatusLoading || isEnrolling} onClick={onEnroll}>
+              {isEnrollmentStatusLoading ? "Проверяем запись..." : isEnrolling ? "Записываем..." : "Записаться на курс"}
+            </Button>
+          )}
+        </div>
+      )}
     </Card>
   )
 }

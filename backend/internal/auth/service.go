@@ -19,6 +19,9 @@ var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrInvalidToken       = errors.New("invalid token")
 	ErrUserBlocked        = errors.New("user is blocked")
+	ErrInvalidRole        = errors.New("invalid user role")
+	ErrUserNotFound       = errors.New("user not found")
+	ErrCannotModifySelf   = errors.New("administrators cannot modify their own access")
 )
 
 type UserRegisteredEvent struct {
@@ -30,6 +33,10 @@ type UserRepository interface {
 	Create(ctx context.Context, user *User) error
 	GetByEmail(ctx context.Context, email string) (*User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
+	ListUsers(ctx context.Context) ([]AdminUser, error)
+	GetAdminStats(ctx context.Context) (AdminStats, error)
+	UpdateRole(ctx context.Context, id uuid.UUID, role Role) error
+	SetBlocked(ctx context.Context, id uuid.UUID, blocked bool) error
 	SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error
 }
 
@@ -225,4 +232,60 @@ func (s *Service) GenerateTelegramLinkCode(ctx context.Context, userID uuid.UUID
 	}
 
 	return code, nil
+}
+
+func (s *Service) GetUser(ctx context.Context, userID uuid.UUID) (*User, error) {
+	user, err := s.userRepo.GetByID(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get user: %w", err)
+	}
+	return user, nil
+}
+
+func (s *Service) ListUsers(ctx context.Context) ([]AdminUser, error) {
+	users, err := s.userRepo.ListUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return users, nil
+}
+
+func (s *Service) GetAdminStats(ctx context.Context) (AdminStats, error) {
+	stats, err := s.userRepo.GetAdminStats(ctx)
+	if err != nil {
+		return AdminStats{}, fmt.Errorf("get admin stats: %w", err)
+	}
+	return stats, nil
+}
+
+func (s *Service) UpdateUserRole(ctx context.Context, actorID, userID uuid.UUID, role Role) error {
+	if role != RoleStudent && role != RoleMentor && role != RoleAdmin {
+		return ErrInvalidRole
+	}
+	if actorID == userID {
+		return ErrCannotModifySelf
+	}
+	if err := s.userRepo.UpdateRole(ctx, userID, role); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		return fmt.Errorf("update user role: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) SetUserBlocked(ctx context.Context, actorID, userID uuid.UUID, blocked bool) error {
+	if actorID == userID && blocked {
+		return ErrCannotModifySelf
+	}
+	if err := s.userRepo.SetBlocked(ctx, userID, blocked); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		return fmt.Errorf("update user blocked state: %w", err)
+	}
+	return nil
 }

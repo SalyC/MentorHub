@@ -43,6 +43,11 @@ export function CoursePage() {
   const courseQuery = useQuery({ queryKey: ["course", id], queryFn: () => apiClient.get<Course>(`/courses/${id}`) })
   const modulesQuery = useQuery({ queryKey: ["modules", id], queryFn: () => apiClient.get<Module[]>(`/courses/${id}/modules`) })
   const assignmentsQuery = useQuery({ queryKey: ["assignments", id], queryFn: () => apiClient.get<Assignment[]>(`/assignments?course_id=${id}`) })
+  const enrollmentsQuery = useQuery({
+    queryKey: ["course-enrollments", "mine"],
+    queryFn: () => apiClient.get<string[]>("/courses/enrollments/mine"),
+    enabled: user?.role === "student",
+  })
   
   // Запрос на получение решений (работает только когда ментор открыл модалку проверки)
   const submissionsQuery = useQuery({
@@ -76,6 +81,15 @@ export function CoursePage() {
     onError: () => toast.error("Ошибка при сдаче работы"),
   })
 
+  const enrollMutation = useMutation({
+    mutationFn: () => apiClient.post(`/courses/${id}/enroll`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["course-enrollments", "mine"] })
+      toast.success("Вы записались на курс")
+    },
+    onError: () => toast.error("Не удалось записаться на курс"),
+  })
+
   const gradeSubmissionMutation = useMutation({
     mutationFn: (payload: { id: string; score: number; feedback: string }) => apiClient.post(`/submissions/${payload.id}/grade`, { score: payload.score, feedback: payload.feedback }),
     onSuccess: () => { setGradeScore(""); setGradeFeedback(""); queryClient.invalidateQueries({ queryKey: ["submissions", activeAssignmentId] }); toast.success("Оценка выставлена!") },
@@ -93,6 +107,8 @@ export function CoursePage() {
   const course = courseQuery.data
   const activeAssignment = assignmentsQuery.data?.find((assignment) => assignment.id === activeAssignmentId)
   const isMentor = user?.role === "mentor" || user?.role === "admin"
+  const isStudent = user?.role === "student"
+  const isEnrolled = enrollmentsQuery.data?.includes(course.id) ?? false
 
   return (
     <div className="flex flex-col gap-8">
@@ -102,6 +118,21 @@ export function CoursePage() {
         <div className="flex flex-col items-start gap-4">
           <h1 className="mt-2 font-display text-3xl text-ink">{course.title}</h1>
           <p className="leading-7 text-ink-soft">{course.description}</p>
+          {isStudent && (
+            <div className="flex flex-col items-start gap-2">
+              <Button
+                type="button"
+                variant={isEnrolled ? "outline" : "primary"}
+                disabled={isEnrolled || enrollMutation.isPending || enrollmentsQuery.isLoading}
+                onClick={() => enrollMutation.mutate()}
+              >
+                {isEnrolled ? "Вы записаны на курс" : enrollMutation.isPending ? "Записываем..." : "Записаться на курс"}
+              </Button>
+              {enrollmentsQuery.isError && (
+                <p className="text-sm text-danger" role="alert">Не удалось проверить запись на курс. Обновите страницу.</p>
+              )}
+            </div>
+          )}
           {user && (
             <Button asChild variant="outline" className="mt-1">
               <Link to={`/chat/${course.id}`}>
@@ -206,10 +237,14 @@ export function CoursePage() {
                   </div>
                 </div>
                 <div className="shrink-0">
-                  {!isMentor ? (
+                  {isStudent && isEnrolled ? (
                     <Button variant="primary" onClick={() => { setActiveAssignmentId(assignment.id); setIsSubmitOpen(true); }}>Сдать работу</Button>
-                  ) : (
+                  ) : isStudent ? (
+                    <span className="text-sm text-ink-faint">Запишитесь на курс, чтобы сдавать задания</span>
+                  ) : isMentor ? (
                     <Button variant="outline" onClick={() => { setActiveAssignmentId(assignment.id); setIsGradeOpen(true); }}>Проверить работы</Button>
+                  ) : (
+                    <Link className="text-sm font-medium text-pine underline" to="/login">Войдите, чтобы продолжить</Link>
                   )}
                 </div>
               </CardContent>

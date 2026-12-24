@@ -2,7 +2,9 @@ package course
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -17,7 +19,11 @@ const (
 	userRoleKey contextKey = "userRole"
 )
 
-func AuthMiddleware(tm *auth.TokenManager) func(http.Handler) http.Handler {
+type authUserLookup interface {
+	GetByID(context.Context, uuid.UUID) (*auth.User, error)
+}
+
+func AuthMiddleware(tm *auth.TokenManager, userLookups ...authUserLookup) func(http.Handler) http.Handler {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authorization := r.Header.Get("Authorization")
@@ -33,8 +39,22 @@ func AuthMiddleware(tm *auth.TokenManager) func(http.Handler) http.Handler {
 				json.NewEncoder(w).Encode(ErrorResponse{Error: "invalid or expired tokken"})
 				return
 			}
+			role := claims.Role
+			if len(userLookups) > 0 {
+				user, err := userLookups[0].GetByID(r.Context(), claims.UserID)
+				if errors.Is(err, sql.ErrNoRows) || (err == nil && user.IsBlocked) {
+					w.WriteHeader(http.StatusUnauthorized)
+					json.NewEncoder(w).Encode(ErrorResponse{Error: "account is unavailable"})
+					return
+				}
+				if err != nil {
+					http.Error(w, "failed to verify account", http.StatusInternalServerError)
+					return
+				}
+				role = user.Role
+			}
 			ctx := context.WithValue(r.Context(), userIDKey, claims.UserID)
-			ctx = context.WithValue(ctx, userRoleKey, claims.Role)
+			ctx = context.WithValue(ctx, userRoleKey, role)
 			h.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

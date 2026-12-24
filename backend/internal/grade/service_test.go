@@ -1,9 +1,73 @@
 package grade
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"testing"
+
+	"github.com/google/uuid"
 )
+
+type submissionTestRepository struct {
+	courseID uuid.UUID
+	err      error
+	enrolled bool
+	created  bool
+}
+
+func (r *submissionTestRepository) CreateAssignment(context.Context, *Assignment) error { return nil }
+func (r *submissionTestRepository) GetAssignmentsByCourseID(context.Context, uuid.UUID) ([]Assignment, error) {
+	return nil, nil
+}
+func (r *submissionTestRepository) GetAssignmentCourseID(context.Context, uuid.UUID) (uuid.UUID, error) {
+	return r.courseID, r.err
+}
+func (r *submissionTestRepository) IsStudentEnrolled(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return r.enrolled, nil
+}
+func (r *submissionTestRepository) CreateSubmission(context.Context, *Submission) error {
+	r.created = true
+	return nil
+}
+func (r *submissionTestRepository) GetSubmissionsByAssignmentID(context.Context, uuid.UUID) ([]Submission, error) {
+	return nil, nil
+}
+func (r *submissionTestRepository) GetSubmissionGradeInfo(context.Context, uuid.UUID) (SubmissionGradeInfo, error) {
+	return SubmissionGradeInfo{}, nil
+}
+func (r *submissionTestRepository) GetAssignmentMentorID(context.Context, uuid.UUID) (uuid.UUID, error) {
+	return uuid.Nil, nil
+}
+func (r *submissionTestRepository) GetCourseMentorID(context.Context, uuid.UUID) (uuid.UUID, error) {
+	return uuid.Nil, nil
+}
+func (r *submissionTestRepository) GradeSubmission(context.Context, uuid.UUID, int, string) error {
+	return nil
+}
+
+func TestSubmitAssignmentRequiresEnrollment(t *testing.T) {
+	repo := &submissionTestRepository{courseID: uuid.New()}
+	service := NewService(repo, nil)
+
+	_, err := service.SubmitAssignment(context.Background(), uuid.New(), uuid.New(), "solution")
+	if !errors.Is(err, ErrNotEnrolled) {
+		t.Fatalf("SubmitAssignment() error = %v, want %v", err, ErrNotEnrolled)
+	}
+	if repo.created {
+		t.Fatal("submission was persisted for a student who is not enrolled")
+	}
+}
+
+func TestSubmitAssignmentReturnsNotFoundForMissingAssignment(t *testing.T) {
+	repo := &submissionTestRepository{err: sql.ErrNoRows}
+	service := NewService(repo, nil)
+
+	_, err := service.SubmitAssignment(context.Background(), uuid.New(), uuid.New(), "solution")
+	if !errors.Is(err, ErrAssignmentNotFound) {
+		t.Fatalf("SubmitAssignment() error = %v, want %v", err, ErrAssignmentNotFound)
+	}
+}
 
 func TestValidateScore(t *testing.T) {
 	tests := []struct {

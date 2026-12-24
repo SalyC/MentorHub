@@ -15,6 +15,13 @@ const (
 	querySelectUserByID    = `SELECT * FROM users WHERE id = $1`
 	queryUpdateUserRole    = `UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2`
 	queryUpdateUserBlocked = `UPDATE users SET is_blocked = $1, updated_at = NOW() WHERE id = $2`
+	queryAdminUsers        = `SELECT id, email, role, is_blocked, created_at, telegram_chat_id IS NOT NULL AS telegram_linked FROM users ORDER BY created_at DESC`
+	queryAdminStats        = `SELECT
+		(SELECT COUNT(*) FROM users) AS users_count,
+		(SELECT COUNT(*) FROM courses) AS courses_count,
+		(SELECT COUNT(*) FROM assignments) AS assignments_count,
+		(SELECT COUNT(*) FROM submissions) AS submissions_count,
+		(SELECT COUNT(*) FROM chat_messages) AS chat_messages_count`
 )
 
 type PostgresUserRepository struct {
@@ -54,19 +61,41 @@ func (r *PostgresUserRepository) GetByID(ctx context.Context, id uuid.UUID) (*Us
 }
 
 func (r *PostgresUserRepository) UpdateRole(ctx context.Context, id uuid.UUID, role Role) error {
-	_, err := r.db.ExecContext(ctx, queryUpdateUserRole, role, id)
+	result, err := r.db.ExecContext(ctx, queryUpdateUserRole, role, id)
 	if err != nil {
+		return fmt.Errorf("update user role: %w", err)
+	}
+	if err := requireUpdatedUser(result); err != nil {
 		return fmt.Errorf("update user role: %w", err)
 	}
 	return nil
 }
 
 func (r *PostgresUserRepository) SetBlocked(ctx context.Context, id uuid.UUID, blocked bool) error {
-	_, err := r.db.ExecContext(ctx, queryUpdateUserBlocked, blocked, id)
+	result, err := r.db.ExecContext(ctx, queryUpdateUserBlocked, blocked, id)
 	if err != nil {
 		return fmt.Errorf("update user blocked: %w", err)
 	}
+	if err := requireUpdatedUser(result); err != nil {
+		return fmt.Errorf("update user blocked: %w", err)
+	}
 	return nil
+}
+
+func (r *PostgresUserRepository) ListUsers(ctx context.Context) ([]AdminUser, error) {
+	users := make([]AdminUser, 0)
+	if err := r.db.SelectContext(ctx, &users, queryAdminUsers); err != nil {
+		return nil, fmt.Errorf("select admin users: %w", err)
+	}
+	return users, nil
+}
+
+func (r *PostgresUserRepository) GetAdminStats(ctx context.Context) (AdminStats, error) {
+	var stats AdminStats
+	if err := r.db.GetContext(ctx, &stats, queryAdminStats); err != nil {
+		return AdminStats{}, fmt.Errorf("select admin stats: %w", err)
+	}
+	return stats, nil
 }
 
 func (r *PostgresUserRepository) SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error {
@@ -82,6 +111,17 @@ func (r *PostgresUserRepository) SetTelegramLinkCode(ctx context.Context, userID
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("get telegram link update count: %w", err)
+	}
+	if rowsAffected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func requireUpdatedUser(result sql.Result) error {
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get updated user row count: %w", err)
 	}
 	if rowsAffected == 0 {
 		return sql.ErrNoRows

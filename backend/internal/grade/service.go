@@ -20,6 +20,7 @@ var (
 	ErrCourseNotFound     = errors.New("course not found")
 	ErrInvalidMaxScore    = errors.New("assignment maximum score must be greater than zero")
 	ErrForbidden          = errors.New("user cannot manage this course")
+	ErrNotEnrolled        = errors.New("student is not enrolled in this course")
 )
 
 type SubmissionGradedEvent struct {
@@ -28,11 +29,24 @@ type SubmissionGradedEvent struct {
 	Feedback     string    `json:"feedback"`
 }
 type Service struct {
-	repo     *GradeRepository
+	repo     gradeRepository
 	producer EventProducer
 }
 
-func NewService(repo *GradeRepository, producer EventProducer) *Service {
+type gradeRepository interface {
+	CreateAssignment(context.Context, *Assignment) error
+	GetAssignmentsByCourseID(context.Context, uuid.UUID) ([]Assignment, error)
+	GetAssignmentCourseID(context.Context, uuid.UUID) (uuid.UUID, error)
+	IsStudentEnrolled(context.Context, uuid.UUID, uuid.UUID) (bool, error)
+	CreateSubmission(context.Context, *Submission) error
+	GetSubmissionsByAssignmentID(context.Context, uuid.UUID) ([]Submission, error)
+	GetSubmissionGradeInfo(context.Context, uuid.UUID) (SubmissionGradeInfo, error)
+	GetAssignmentMentorID(context.Context, uuid.UUID) (uuid.UUID, error)
+	GetCourseMentorID(context.Context, uuid.UUID) (uuid.UUID, error)
+	GradeSubmission(context.Context, uuid.UUID, int, string) error
+}
+
+func NewService(repo gradeRepository, producer EventProducer) *Service {
 	return &Service{repo: repo, producer: producer}
 }
 
@@ -76,6 +90,21 @@ func (s *Service) GetAssignments(ctx context.Context, courseID uuid.UUID) ([]Ass
 }
 
 func (s *Service) SubmitAssignment(ctx context.Context, assignmentID, studentID uuid.UUID, content string) (*Submission, error) {
+	courseID, err := s.repo.GetAssignmentCourseID(ctx, assignmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrAssignmentNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get assignment for submission: %w", err)
+	}
+	enrolled, err := s.repo.IsStudentEnrolled(ctx, courseID, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("check enrollment for submission: %w", err)
+	}
+	if !enrolled {
+		return nil, ErrNotEnrolled
+	}
+
 	subm := Submission{
 		ID:           uuid.New(),
 		AssignmentID: assignmentID,

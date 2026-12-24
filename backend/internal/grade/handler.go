@@ -99,8 +99,17 @@ func (h *Handler) SubmitAssignment(w http.ResponseWriter, r *http.Request) {
 
 	subm, err := h.service.SubmitAssignment(r.Context(), req.AssignmentID, userID, req.Content)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to submit assignment"})
+		switch {
+		case errors.Is(err, ErrAssignmentNotFound):
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+		case errors.Is(err, ErrNotEnrolled):
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to submit assignment"})
+		}
 		return
 	}
 

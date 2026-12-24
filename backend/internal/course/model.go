@@ -24,3 +24,9 @@ type Module struct {
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
 }
+
+type Enrollment struct {
+	CourseID   uuid.UUID `db:"course_id" json:"course_id"`
+	StudentID  uuid.UUID `db:"student_id" json:"student_id"`
+	EnrolledAt time.Time `db:"enrolled_at" json:"enrolled_at"`
+}

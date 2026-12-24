@@ -17,6 +17,9 @@ const (
 	VALUES (:id, :course_id, :title, :content, :order_index, :created_at, :updated_at)`
 	querySelectModulesByCourseID = `SELECT * FROM modules WHERE course_id = $1 ORDER BY order_index ASC`
 	querySelectCourseByMentor    = `SELECT * FROM courses WHERE mentor_id = $1 ORDER BY created_at DESC`
+	queryEnroll                  = `INSERT INTO enrollments (course_id, student_id) VALUES ($1, $2) ON CONFLICT (course_id, student_id) DO NOTHING`
+	queryEnrolledCourseIDs       = `SELECT course_id FROM enrollments WHERE student_id = $1 ORDER BY enrolled_at DESC`
+	queryEnrollmentsByCourseID   = `SELECT course_id, student_id, enrolled_at FROM enrollments WHERE course_id = $1 ORDER BY enrolled_at`
 )
 
 type CourseRepository struct {
@@ -68,4 +71,32 @@ func (r *CourseRepository) GetModulesByCourseID(ctx context.Context, courseID uu
 		return nil, fmt.Errorf("select modules: %w", err)
 	}
 	return modules, nil
+}
+
+func (r *CourseRepository) Enroll(ctx context.Context, courseID, studentID uuid.UUID) (bool, error) {
+	result, err := r.db.ExecContext(ctx, queryEnroll, courseID, studentID)
+	if err != nil {
+		return false, fmt.Errorf("insert course enrollment: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("get enrollment insert row count: %w", err)
+	}
+	return rowsAffected == 1, nil
+}
+
+func (r *CourseRepository) GetEnrolledCourseIDs(ctx context.Context, studentID uuid.UUID) ([]uuid.UUID, error) {
+	courseIDs := make([]uuid.UUID, 0)
+	if err := r.db.SelectContext(ctx, &courseIDs, queryEnrolledCourseIDs, studentID); err != nil {
+		return nil, fmt.Errorf("select enrolled course IDs: %w", err)
+	}
+	return courseIDs, nil
+}
+
+func (r *CourseRepository) GetEnrollmentsByCourseID(ctx context.Context, courseID uuid.UUID) ([]Enrollment, error) {
+	enrollments := make([]Enrollment, 0)
+	if err := r.db.SelectContext(ctx, &enrollments, queryEnrollmentsByCourseID, courseID); err != nil {
+		return nil, fmt.Errorf("select course enrollments: %w", err)
+	}
+	return enrollments, nil
 }

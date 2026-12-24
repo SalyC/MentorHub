@@ -173,3 +173,80 @@ func (h *Handler) GetModules(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(modules)
 }
+
+func (h *Handler) Enroll(w http.ResponseWriter, r *http.Request) {
+	courseID, err := uuid.Parse(r.PathValue("courseID"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "invalid course ID format"})
+		return
+	}
+	studentID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if err := h.service.Enroll(r.Context(), courseID, studentID); err != nil {
+		switch {
+		case errors.Is(err, ErrCourseNotFound):
+			w.WriteHeader(http.StatusNotFound)
+		case errors.Is(err, ErrAlreadyEnrolled):
+			w.WriteHeader(http.StatusConflict)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (h *Handler) GetMyEnrollments(w http.ResponseWriter, r *http.Request) {
+	studentID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	courseIDs, err := h.service.GetEnrolledCourseIDs(r.Context(), studentID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to get enrollments"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(courseIDs)
+}
+
+func (h *Handler) GetCourseEnrollments(w http.ResponseWriter, r *http.Request) {
+	courseID, err := uuid.Parse(r.PathValue("courseID"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "invalid course ID format"})
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	role, ok := UserRoleFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	enrollments, err := h.service.GetCourseEnrollments(r.Context(), courseID, userID, role)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrCourseNotFound):
+			w.WriteHeader(http.StatusNotFound)
+		case errors.Is(err, ErrForbidden):
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(enrollments)
+}
