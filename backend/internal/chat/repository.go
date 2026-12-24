@@ -18,6 +18,24 @@ const (
     JOIN users u ON m.sender_id = u.id
     WHERE m.course_id = $1 
     ORDER BY m.created_at ASC`
+	queryCourseParticipant = `
+		SELECT EXISTS (
+			SELECT 1
+			FROM users u
+			WHERE u.id = $2
+				AND u.is_blocked = FALSE
+				AND (
+					u.role = 'admin'
+					OR EXISTS (
+						SELECT 1 FROM courses c
+						WHERE c.id = $1 AND c.mentor_id = u.id
+					)
+					OR EXISTS (
+						SELECT 1 FROM enrollments e
+						WHERE e.course_id = $1 AND e.student_id = u.id
+					)
+				)
+		)`
 )
 
 type ChatRepository struct {
@@ -54,4 +72,12 @@ func (r *ChatRepository) GetUserEmail(ctx context.Context, userID uuid.UUID) (st
 	}
 
 	return email, nil
+}
+
+func (r *ChatRepository) CanAccessCourse(ctx context.Context, courseID, userID uuid.UUID) (bool, error) {
+	var allowed bool
+	if err := r.db.GetContext(ctx, &allowed, queryCourseParticipant, courseID, userID); err != nil {
+		return false, fmt.Errorf("check course chat participant: %w", err)
+	}
+	return allowed, nil
 }

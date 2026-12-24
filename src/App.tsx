@@ -7,7 +7,6 @@ import { LoginPage } from "@/pages/LoginPage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { CoursePage } from "@/pages/CoursePage";
-import { AssignmentPage } from "@/pages/AssignmentPage";
 import { AdminPage } from "@/pages/AdminPage";
 import { MentorPage } from "@/pages/MentorPage";
 import { ChatPage } from "@/pages/ChatPage";
@@ -26,7 +25,6 @@ export function App() {
 
           <Route element={<ProtectedRoute />}>
             <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/assignments/:id" element={<AssignmentPage />} />
             <Route path="/chat/:courseId" element={<ChatPage />} />
           </Route>
 

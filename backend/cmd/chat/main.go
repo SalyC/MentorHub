@@ -29,6 +29,7 @@ func main() {
 	defer dbConn.Close()
 
 	tm := auth.NewTokenManager(cfg.JWT.Secret, cfg.JWT.AccessTTL, cfg.JWT.RefreshTTL)
+	userRepo := auth.NewPostgresUserRepository(dbConn)
 
 	hub := chat.NewHub()
 	go hub.Run(ctx)
@@ -39,7 +40,7 @@ func main() {
 	mux.HandleFunc("GET /ws/chat/{courseID}", handler.HandleWebSocket)
 	mux.Handle(
 		"GET /ws/chat/{courseID}/history",
-		course.AuthMiddleware(tm)(http.HandlerFunc(handler.GetHistory)),
+		course.AuthMiddleware(tm, userRepo)(http.HandlerFunc(handler.GetHistory)),
 	)
 
 	log.Printf("Starting Chat Service on %s", addr)

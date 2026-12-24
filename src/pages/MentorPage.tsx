@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card"
-import { ClipboardList, BookOpen, Plus } from "lucide-react"
+import { ClipboardList, BookOpen, Plus, Trash2 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/lib/apiClient"
 import { useAuthStore } from "@/store/authStore"
@@ -49,6 +49,16 @@ export function MentorPage() {
     onError: () => {
       toast.error("Ошибка при создании курса. Проверьте права.")
     },
+  })
+
+  const deleteCourseMutation = useMutation({
+    mutationFn: (courseID: string) => apiClient.delete(`/courses/${courseID}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["courses"] })
+      queryClient.invalidateQueries({ queryKey: ["my-courses"] })
+      toast.success("Курс удалён")
+    },
+    onError: () => toast.error("Не удалось удалить курс"),
   })
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -125,8 +135,8 @@ export function MentorPage() {
         {myCoursesQuery.isSuccess && myCoursesQuery.data && myCoursesQuery.data.length > 0 && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {myCoursesQuery.data.map((course) => (
-              <Link key={course.id} to={`/courses/${course.id}`}>
-                <Card className="group h-full overflow-hidden transition-shadow hover:shadow-md">
+              <Card key={course.id} className="group h-full overflow-hidden transition-shadow hover:shadow-md">
+                <Link to={`/courses/${course.id}`}>
                   <img
                     src={course.cover_url || "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=1000&auto=format&fit=crop"}
                     alt={course.title}
@@ -140,8 +150,22 @@ export function MentorPage() {
                       {course.description}
                     </p>
                   </CardContent>
-                </Card>
-              </Link>
+                </Link>
+                <div className="px-4 pb-4">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    className="gap-2"
+                    disabled={deleteCourseMutation.isPending}
+                    onClick={() => {
+                      if (window.confirm("Удалить этот курс?")) deleteCourseMutation.mutate(course.id)
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" /> Удалить курс
+                  </Button>
+                </div>
+              </Card>
             ))}
           </div>
         )}
