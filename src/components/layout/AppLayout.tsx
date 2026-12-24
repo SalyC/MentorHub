@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Outlet } from "react-router-dom"
+import { Outlet, useLocation } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { Header } from "./Header"
 import { MobileNav } from "./MobileNav"
@@ -17,9 +17,15 @@ interface CurrentUserProfile extends User {
 
 export function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const { pathname } = useLocation()
   const user = useAuthStore((state) => state.user)
   const accessToken = useAuthStore((state) => state.accessToken)
   const setSession = useAuthStore((state) => state.setSession)
+
+  useEffect(() => {
+    setMobileNavOpen(false)
+  }, [pathname])
+
   const profileQuery = useQuery({
     queryKey: ["auth", "me"],
     queryFn: () => apiClient.get<CurrentUserProfile>("/auth/me"),

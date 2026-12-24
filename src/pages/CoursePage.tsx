@@ -1,19 +1,21 @@
-import { Link, useParams } from "react-router-dom"
+import { Link, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Plus, Clock, CheckCircle2, MessageCircle } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { Card, CardContent } from "@/components/ui/Card"
 import { Input } from "@/components/ui/Input"
-import { apiClient } from "@/lib/apiClient"
+import { ApiError, apiClient } from "@/lib/apiClient"
 import type { Course, Module, Assignment, Submission, Announcement, CourseMaterial } from "@/types"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useAuthStore } from "@/store/authStore"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/Dialog"
 
 export function CoursePage() {
   const { id = "" } = useParams<{ id: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((state) => state.user)
+  const isStudent = user?.role === "student"
   const queryClient = useQueryClient()
 
   // --- Стейты для Модулей ---
@@ -52,11 +54,23 @@ export function CoursePage() {
   const courseQuery = useQuery({ queryKey: ["course", id], queryFn: () => apiClient.get<Course>(`/courses/${id}`) })
   const modulesQuery = useQuery({ queryKey: ["modules", id], queryFn: () => apiClient.get<Module[]>(`/courses/${id}/modules`) })
   const assignmentsQuery = useQuery({ queryKey: ["assignments", id], queryFn: () => apiClient.get<Assignment[]>(`/assignments?course_id=${id}`) })
+  const reviewAssignmentID = searchParams.get("review")
+  useEffect(() => {
+    if (!reviewAssignmentID || !assignmentsQuery.data?.some((assignment) => assignment.id === reviewAssignmentID)) return
+    setActiveAssignmentId(reviewAssignmentID)
+    setIsGradeOpen(true)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete("review")
+      return next
+    }, { replace: true })
+  }, [assignmentsQuery.data, reviewAssignmentID, setSearchParams])
   const enrollmentsQuery = useQuery({
     queryKey: ["course-enrollments", "mine"],
     queryFn: () => apiClient.get<string[]>("/courses/enrollments/mine"),
-    enabled: user?.role === "student",
+    enabled: isStudent,
   })
+  const isEnrolled = enrollmentsQuery.data?.includes(id) ?? false
   const mySubmissionsQuery = useQuery({
     queryKey: ["submissions", "mine"],
     queryFn: () => apiClient.get<Submission[]>("/submissions/mine"),
@@ -65,7 +79,7 @@ export function CoursePage() {
   const announcementsQuery = useQuery({
     queryKey: ["announcements", id],
     queryFn: () => apiClient.get<Announcement[]>(`/courses/${id}/announcements`),
-    enabled: !!user,
+    enabled: !!user && (!isStudent || isEnrolled),
   })
   
   // Запрос на получение решений (работает только когда ментор открыл модалку проверки)
@@ -159,7 +173,7 @@ export function CoursePage() {
 
   const gradeSubmissionMutation = useMutation({
     mutationFn: (payload: { id: string; score: number; feedback: string }) => apiClient.post(`/submissions/${payload.id}/grade`, { score: payload.score, feedback: payload.feedback }),
-    onSuccess: () => { setGradeScore(""); setGradeFeedback(""); queryClient.invalidateQueries({ queryKey: ["submissions", activeAssignmentId] }); toast.success("Оценка выставлена!") },
+    onSuccess: () => { setGradeScore(""); setGradeFeedback(""); queryClient.invalidateQueries({ queryKey: ["submissions", activeAssignmentId] }); queryClient.invalidateQueries({ queryKey: ["submissions", "pending"] }); toast.success("Оценка выставлена!") },
     onError: () => toast.error("Ошибка при выставлении оценки"),
   })
 
@@ -173,8 +187,6 @@ export function CoursePage() {
 
   const course = courseQuery.data
   const activeAssignment = assignmentsQuery.data?.find((assignment) => assignment.id === activeAssignmentId)
-  const isStudent = user?.role === "student"
-  const isEnrolled = enrollmentsQuery.data?.includes(course.id) ?? false
   const isCourseManager = user?.role === "admin" || (user?.role === "mentor" && course.mentor_id === user.id)
   const canAccessChat = !!user && (
     user.role === "admin" ||
@@ -310,6 +322,9 @@ export function CoursePage() {
           </div>
           {announcementsQuery.isLoading && <p className="text-sm text-ink-faint">Загрузка объявлений...</p>}
           {announcementsQuery.isError && <p className="text-sm text-danger" role="alert">Не удалось загрузить объявления.</p>}
+          {isStudent && !enrollmentsQuery.isLoading && !enrollmentsQuery.isError && !isEnrolled && (
+            <p className="text-sm text-ink-faint">Запишитесь на курс, чтобы видеть объявления.</p>
+          )}
           {announcementsQuery.data?.length === 0 && <p className="text-sm text-ink-faint">Объявлений пока нет.</p>}
           {announcementsQuery.data?.map((announcement) => (
             <Card key={announcement.id}>
@@ -518,7 +533,18 @@ function CourseModuleCard({
       if (fileInput.current) fileInput.current.value = ""
       toast.success("Материал добавлен")
     },
-    onError: () => toast.error("Не удалось загрузить материал (максимум 10 МБ)"),
+    onError: (error) => {
+      if (error instanceof ApiError) {
+        const body = error.body
+        if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
+          toast.error(`Не удалось загрузить материал: ${body.error}`)
+          return
+        }
+        toast.error(`Не удалось загрузить материал (HTTP ${error.status})`)
+        return
+      }
+      toast.error("Не удалось загрузить материал. Проверьте формат и размер (до 10 МБ).")
+    },
   })
 
   async function downloadMaterial(material: CourseMaterial) {

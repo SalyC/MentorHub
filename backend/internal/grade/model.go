@@ -20,6 +20,7 @@ type Assignment struct {
 type Submission struct {
 	ID              uuid.UUID  `db:"id" json:"id"`
 	AssignmentID    uuid.UUID  `db:"assignment_id" json:"assignment_id"`
+	CourseID        *uuid.UUID `db:"course_id" json:"course_id,omitempty"`
 	StudentID       uuid.UUID  `db:"student_id" json:"student_id"`
 	Content         string     `db:"content" json:"content"`
 	AssignmentTitle string     `db:"assignment_title" json:"assignment_title,omitempty"`

@@ -42,6 +42,7 @@ type gradeRepository interface {
 	IsStudentEnrolled(context.Context, uuid.UUID, uuid.UUID) (bool, error)
 	CreateSubmission(context.Context, *Submission) error
 	GetSubmissionsByAssignmentID(context.Context, uuid.UUID) ([]Submission, error)
+	GetPendingSubmissionsByMentorID(context.Context, uuid.UUID) ([]Submission, error)
 	GetSubmissionsByStudentID(context.Context, uuid.UUID) ([]Submission, error)
 	GetSubmissionGradeInfo(context.Context, uuid.UUID) (SubmissionGradeInfo, error)
 	GetAssignmentMentorID(context.Context, uuid.UUID) (uuid.UUID, error)
@@ -129,6 +130,14 @@ func (s *Service) GetStudentSubmissions(ctx context.Context, studentID uuid.UUID
 	submissions, err := s.repo.GetSubmissionsByStudentID(ctx, studentID)
 	if err != nil {
 		return nil, fmt.Errorf("get student submissions: %w", err)
+	}
+	return submissions, nil
+}
+
+func (s *Service) GetPendingSubmissions(ctx context.Context, mentorID uuid.UUID) ([]Submission, error) {
+	submissions, err := s.repo.GetPendingSubmissionsByMentorID(ctx, mentorID)
+	if err != nil {
+		return nil, fmt.Errorf("get pending submissions: %w", err)
 	}
 	return submissions, nil
 }

@@ -23,8 +23,15 @@ const (
 
 	queryInsertSubmission = `INSERT INTO submissions (id, assignment_id, student_id, content, submitted_at) VALUES (:id, :assignment_id, :student_id, :content, :submitted_at)`
 
-	querySelectSubmissionsByAssignmentID = `SELECT * FROM submissions WHERE assignment_id = $1 ORDER BY submitted_at ASC`
-	querySelectStudentSubmissions        = `SELECT s.*, a.title AS assignment_title, a.max_score, a.deadline, c.title AS course_title
+	querySelectSubmissionsByAssignmentID    = `SELECT * FROM submissions WHERE assignment_id = $1 ORDER BY submitted_at ASC`
+	querySelectPendingSubmissionsByMentorID = `SELECT s.*, a.title AS assignment_title, a.max_score, a.deadline,
+		c.id AS course_id, c.title AS course_title
+		FROM submissions s
+		JOIN assignments a ON a.id = s.assignment_id
+		JOIN courses c ON c.id = a.course_id
+		WHERE c.mentor_id = $1 AND s.score IS NULL
+		ORDER BY s.submitted_at ASC`
+	querySelectStudentSubmissions = `SELECT s.*, a.title AS assignment_title, a.max_score, a.deadline, c.title AS course_title
 		FROM submissions s
 		JOIN assignments a ON a.id = s.assignment_id
 		JOIN courses c ON c.id = a.course_id
@@ -98,6 +105,14 @@ func (r *GradeRepository) GetSubmissionsByAssignmentID(ctx context.Context, assi
 		return nil, fmt.Errorf("select submissions: %w", err)
 	}
 	return submission, nil
+}
+
+func (r *GradeRepository) GetPendingSubmissionsByMentorID(ctx context.Context, mentorID uuid.UUID) ([]Submission, error) {
+	submissions := make([]Submission, 0)
+	if err := r.db.SelectContext(ctx, &submissions, querySelectPendingSubmissionsByMentorID, mentorID); err != nil {
+		return nil, fmt.Errorf("select pending submissions: %w", err)
+	}
+	return submissions, nil
 }
 
 func (r *GradeRepository) GetSubmissionsByStudentID(ctx context.Context, studentID uuid.UUID) ([]Submission, error) {

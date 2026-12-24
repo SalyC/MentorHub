@@ -138,6 +138,24 @@ func (h *Handler) GetMySubmissions(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) GetPendingSubmissions(w http.ResponseWriter, r *http.Request) {
+	mentorID, ok := course.UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	submissions, err := h.service.GetPendingSubmissions(r.Context(), mentorID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to get pending submissions"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(submissions); err != nil {
+		http.Error(w, "failed to encode pending submissions", http.StatusInternalServerError)
+	}
+}
+
 func (h *Handler) GradeSubmission(w http.ResponseWriter, r *http.Request) {
 	var req GradeSubmission
 	submIDStr := r.PathValue("submissionID")

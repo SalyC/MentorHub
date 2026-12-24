@@ -92,8 +92,12 @@ export interface Assignment {
 export interface Submission {
   id: string
   assignment_id: string
+  course_id?: string
   student_id: string
   content: string
+  assignment_title?: string
+  course_title?: string
+  max_score?: number
   score: number | null
   feedback: string | null
   submitted_at: string

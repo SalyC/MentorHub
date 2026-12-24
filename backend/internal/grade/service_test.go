@@ -11,11 +11,13 @@ import (
 )
 
 type submissionTestRepository struct {
-	courseID uuid.UUID
-	err      error
-	enrolled bool
-	created  bool
-	deadline time.Time
+	courseID   uuid.UUID
+	err        error
+	enrolled   bool
+	created    bool
+	deadline   time.Time
+	pending    []Submission
+	pendingErr error
 }
 
 func (r *submissionTestRepository) CreateAssignment(context.Context, *Assignment) error { return nil }
@@ -44,6 +46,9 @@ func (r *submissionTestRepository) CreateSubmission(context.Context, *Submission
 }
 func (r *submissionTestRepository) GetSubmissionsByAssignmentID(context.Context, uuid.UUID) ([]Submission, error) {
 	return nil, nil
+}
+func (r *submissionTestRepository) GetPendingSubmissionsByMentorID(context.Context, uuid.UUID) ([]Submission, error) {
+	return r.pending, r.pendingErr
 }
 func (r *submissionTestRepository) GetSubmissionsByStudentID(context.Context, uuid.UUID) ([]Submission, error) {
 	return nil, nil
@@ -98,6 +103,19 @@ func TestSubmitAssignmentRejectsAfterDeadline(t *testing.T) {
 	}
 	if repo.created {
 		t.Fatal("late submission was persisted")
+	}
+}
+
+func TestGetPendingSubmissions(t *testing.T) {
+	want := []Submission{{ID: uuid.New()}}
+	service := NewService(&submissionTestRepository{pending: want}, nil)
+
+	got, err := service.GetPendingSubmissions(context.Background(), uuid.New())
+	if err != nil {
+		t.Fatalf("GetPendingSubmissions() error = %v, want nil", err)
+	}
+	if len(got) != 1 || got[0].ID != want[0].ID {
+		t.Fatalf("GetPendingSubmissions() = %v, want %v", got, want)
 	}
 }
 

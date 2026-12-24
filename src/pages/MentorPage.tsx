@@ -1,14 +1,14 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card"
-import { ClipboardList, BookOpen, Plus, Trash2 } from "lucide-react"
+import { Card, CardContent } from "@/components/ui/Card"
+import { ClipboardList, BookOpen, Plus, Trash2, Clock, ArrowUpRight } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/lib/apiClient"
 import { useAuthStore } from "@/store/authStore"
 import { Input } from "@/components/ui/Input"
 import { Button } from "@/components/ui/Button"
 import { toast } from "sonner"
-import type { Course } from "@/types" 
+import type { Course, Submission } from "@/types"
 import {
   Dialog,
   DialogContent,
@@ -30,6 +30,12 @@ export function MentorPage() {
     queryKey: ["my-courses", user?.id],
     queryFn: () => apiClient.get<Course[]>(`/courses?mentor_id=${user?.id}`),
     enabled: !!user?.id,
+  })
+
+  const pendingSubmissionsQuery = useQuery({
+    queryKey: ["submissions", "pending", user?.id],
+    queryFn: () => apiClient.get<Submission[]>("/submissions/pending"),
+    enabled: user?.role === "mentor",
   })
 
   const createCourseMutation = useMutation({
@@ -171,18 +177,62 @@ export function MentorPage() {
         )}
       </section>
 
-      {/* СЕКЦИЯ: Решения на проверке (заглушка) */}
+      {/* СЕКЦИЯ: Решения на проверке */}
       <section className="flex flex-col gap-3 mt-4">
-        <h2 className="font-display text-lg text-ink">Решения на проверке</h2>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Очередь проверки пуста</CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-center gap-3 pt-0 text-sm text-ink-faint">
-            <ClipboardList className="h-5 w-5" />
-            Здесь появятся отправленные студентами решения, ожидающие оценки.
-          </CardContent>
-        </Card>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg text-ink">Решения на проверке</h2>
+          {pendingSubmissionsQuery.data && pendingSubmissionsQuery.data.length > 0 && (
+            <span className="rounded-full bg-ochre-50 px-2.5 py-1 text-xs font-semibold text-ochre-700">
+              {pendingSubmissionsQuery.data.length}
+            </span>
+          )}
+        </div>
+
+        {pendingSubmissionsQuery.isLoading && (
+          <p className="text-sm text-ink-faint" role="status">Загружаем очередь проверки...</p>
+        )}
+        {pendingSubmissionsQuery.isError && (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-danger" role="alert">
+            <span>Не удалось загрузить очередь проверки.</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => pendingSubmissionsQuery.refetch()}>
+              Повторить
+            </Button>
+          </div>
+        )}
+        {pendingSubmissionsQuery.isSuccess && pendingSubmissionsQuery.data.length === 0 && (
+          <Card>
+            <CardContent className="flex items-center gap-3 p-6 text-sm text-ink-faint">
+              <ClipboardList className="h-5 w-5" />
+              Сейчас нет работ, ожидающих оценки.
+            </CardContent>
+          </Card>
+        )}
+        {pendingSubmissionsQuery.data?.map((submission) => (
+          <Card key={submission.id}>
+            <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <p className="font-display text-base text-ink">
+                  {submission.assignment_title || "Работа"}{submission.course_title ? ` · ${submission.course_title}` : ""}
+                </p>
+                <p className="mt-1 text-xs text-ink-faint">Студент: {submission.student_id}</p>
+                <p className="mt-2 flex items-center gap-1 text-xs text-ink-faint">
+                  <Clock className="h-3 w-3" />
+                  Отправлено: {new Date(submission.submitted_at).toLocaleString("ru-RU")}
+                </p>
+                <p className="mt-3 whitespace-pre-wrap break-words rounded bg-muted p-3 text-sm text-ink-soft">
+                  {submission.content}
+                </p>
+              </div>
+              {submission.course_id && (
+                <Button asChild variant="outline" size="sm" className="shrink-0">
+                  <Link to={`/courses/${submission.course_id}?review=${submission.assignment_id}`}>
+                    Перейти к проверке <ArrowUpRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        ))}
       </section>
     </div>
   )

@@ -47,6 +47,7 @@ func main() {
 
 	mux.Handle("POST /submissions", authenticated(student(http.HandlerFunc(handler.SubmitAssignment))))
 	mux.Handle("GET /submissions/mine", authenticated(student(http.HandlerFunc(handler.GetMySubmissions))))
+	mux.Handle("GET /submissions/pending", authenticated(course.RequireRoles(auth.RoleMentor)(http.HandlerFunc(handler.GetPendingSubmissions))))
 	mux.Handle("GET /submissions", authenticated(mentorOrAdmin(http.HandlerFunc(handler.GetSubmissions))))
 
 	mux.Handle("POST /submissions/{submissionID}/grade", authenticated(mentorOrAdmin(http.HandlerFunc(handler.GradeSubmission))))
