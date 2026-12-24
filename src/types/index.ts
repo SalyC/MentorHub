@@ -7,6 +7,16 @@ export interface User {
   role: UserRole
   avatarUrl?: string
   telegramLinked: boolean
+  first_name?: string
+  last_name?: string
+  avatar_url?: string
+  is_verified?: boolean
+  status?: "active" | "blocked"
+  profile_stats?: {
+    enrolled_courses_count: number
+    completed_courses_count: number
+    mentor_courses_count: number
+  }
 }
 
 export interface Course {
@@ -27,6 +37,23 @@ export interface Module {
   order_index: number
   created_at: string
   updated_at: string
+}
+
+export interface Announcement {
+  id: string
+  course_id: string
+  author_id: string
+  body: string
+  created_at: string
+}
+
+export interface CourseMaterial {
+  id: string
+  module_id: string
+  file_name: string
+  mime_type: string
+  file_size: number
+  created_at: string
 }
 
 export interface AuthTokens {
@@ -75,10 +102,12 @@ export interface Submission {
 
 export interface Notification {
   id: string
+  type: string
   title: string
   body: string
-  read: boolean
-  createdAt: string
+  link: string
+  created_at: string
+  read_at: string | null
 }
 
 export interface ChatMessage {

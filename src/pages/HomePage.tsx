@@ -73,6 +73,7 @@ export function HomePage() {
               key={course.id}
               course={course}
               isStudent={user?.role === "student"}
+              isVerified={user?.is_verified ?? false}
               isEnrolled={enrollmentsQuery.data?.includes(course.id) ?? false}
               isEnrollmentStatusLoading={enrollmentsQuery.isLoading || enrollmentsQuery.isError}
               isEnrolling={enrollMutation.isPending && enrollMutation.variables === course.id}
@@ -88,6 +89,7 @@ export function HomePage() {
 function CourseCard({
   course,
   isStudent,
+  isVerified,
   isEnrolled,
   isEnrollmentStatusLoading,
   isEnrolling,
@@ -95,6 +97,7 @@ function CourseCard({
 }: {
   course: Course
   isStudent: boolean
+  isVerified: boolean
   isEnrolled: boolean
   isEnrollmentStatusLoading: boolean
   isEnrolling: boolean
@@ -124,8 +127,8 @@ function CourseCard({
           {isEnrolled ? (
             <span className="text-sm font-medium text-pine">Вы записаны на курс</span>
           ) : (
-            <Button className="w-full" disabled={isEnrollmentStatusLoading || isEnrolling} onClick={onEnroll}>
-              {isEnrollmentStatusLoading ? "Проверяем запись..." : isEnrolling ? "Записываем..." : "Записаться на курс"}
+            <Button className="w-full" disabled={!isVerified || isEnrollmentStatusLoading || isEnrolling} onClick={onEnroll}>
+              {!isVerified ? "Нужна привязка Telegram" : isEnrollmentStatusLoading ? "Проверяем запись..." : isEnrolling ? "Записываем..." : "Записаться на курс"}
             </Button>
           )}
         </div>

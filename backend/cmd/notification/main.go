@@ -43,12 +43,15 @@ func run() error {
 	consumer := notification.NewConsumer(cfg.Kafka.Brokers, dbConn, cfg.Telegram.BotToken)
 	log.Println("Starting Telegram bot and grade notification consumer")
 
-	workerErrors := make(chan error, 2)
+	workerErrors := make(chan error, 3)
 	go func() {
 		workerErrors <- bot.Start(ctx)
 	}()
 	go func() {
 		workerErrors <- consumer.Start(ctx)
+	}()
+	go func() {
+		workerErrors <- notification.RunDeadlineReminders(ctx, dbConn, cfg.Telegram.BotToken)
 	}()
 
 	var workerErr error
@@ -64,7 +67,7 @@ func run() error {
 	}
 
 	stop()
-	for receivedResults < 2 {
+	for receivedResults < 3 {
 		err := <-workerErrors
 		receivedResults++
 		if err != nil && workerErr == nil {

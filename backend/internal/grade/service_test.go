@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -14,11 +15,22 @@ type submissionTestRepository struct {
 	err      error
 	enrolled bool
 	created  bool
+	deadline time.Time
 }
 
 func (r *submissionTestRepository) CreateAssignment(context.Context, *Assignment) error { return nil }
 func (r *submissionTestRepository) GetAssignmentsByCourseID(context.Context, uuid.UUID) ([]Assignment, error) {
 	return nil, nil
+}
+func (r *submissionTestRepository) GetAssignmentByID(context.Context, uuid.UUID) (*Assignment, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	deadline := r.deadline
+	if deadline.IsZero() {
+		deadline = time.Now().Add(time.Hour)
+	}
+	return &Assignment{ID: uuid.New(), CourseID: r.courseID, Deadline: deadline}, nil
 }
 func (r *submissionTestRepository) GetAssignmentCourseID(context.Context, uuid.UUID) (uuid.UUID, error) {
 	return r.courseID, r.err
@@ -31,6 +43,9 @@ func (r *submissionTestRepository) CreateSubmission(context.Context, *Submission
 	return nil
 }
 func (r *submissionTestRepository) GetSubmissionsByAssignmentID(context.Context, uuid.UUID) ([]Submission, error) {
+	return nil, nil
+}
+func (r *submissionTestRepository) GetSubmissionsByStudentID(context.Context, uuid.UUID) ([]Submission, error) {
 	return nil, nil
 }
 func (r *submissionTestRepository) GetSubmissionGradeInfo(context.Context, uuid.UUID) (SubmissionGradeInfo, error) {
@@ -66,6 +81,23 @@ func TestSubmitAssignmentReturnsNotFoundForMissingAssignment(t *testing.T) {
 	_, err := service.SubmitAssignment(context.Background(), uuid.New(), uuid.New(), "solution")
 	if !errors.Is(err, ErrAssignmentNotFound) {
 		t.Fatalf("SubmitAssignment() error = %v, want %v", err, ErrAssignmentNotFound)
+	}
+}
+
+func TestSubmitAssignmentRejectsAfterDeadline(t *testing.T) {
+	repo := &submissionTestRepository{
+		courseID: uuid.New(),
+		enrolled: true,
+		deadline: time.Now().Add(-time.Minute),
+	}
+	service := NewService(repo, nil)
+
+	_, err := service.SubmitAssignment(context.Background(), uuid.New(), uuid.New(), "solution")
+	if !errors.Is(err, ErrDeadlinePassed) {
+		t.Fatalf("SubmitAssignment() error = %v, want %v", err, ErrDeadlinePassed)
+	}
+	if repo.created {
+		t.Fatal("late submission was persisted")
 	}
 }
 

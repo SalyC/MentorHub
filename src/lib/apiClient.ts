@@ -24,11 +24,8 @@ interface RequestOptions {
 /**
  * Minimal fetch wrapper used by all TanStack Query hooks.
  *
- * Auth model: the access token lives in memory only (Zustand store), never
- * localStorage, to limit XSS blast radius. A refresh flow can be wired in
- * `handleUnauthorized` once the backend's refresh endpoint is finalized —
- * see the note in the auth store for the httpOnly-cookie vs localStorage
- * discussion called out in the project brief.
+ * Access tokens stay in memory. Refresh tokens use the existing localStorage
+ * contract until the backend supports httpOnly cookies.
  */
 async function request<TResponse>(
   path: string,
@@ -42,19 +39,31 @@ async function request<TResponse>(
     "Content-Type": "application/json",
     ...headers,
   }
+  const formDataBody = typeof FormData !== "undefined" && body instanceof FormData ? body : undefined
+  const isFormData = formDataBody !== undefined
+  if (isFormData) delete finalHeaders["Content-Type"]
 
   if (!skipAuth && accessToken) {
     finalHeaders.Authorization = `Bearer ${accessToken}`
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const requestUrl = `${API_BASE_URL}${path}`
+  const requestInit: RequestInit = {
     method,
     headers: finalHeaders,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+    body: formDataBody ?? (body !== undefined ? JSON.stringify(body) : undefined),
+  }
+  let response = await fetch(requestUrl, requestInit)
 
   if (response.status === 401 && !skipAuth) {
-    handleUnauthorized()
+    const refreshedToken = await refreshAccessToken()
+    if (refreshedToken) {
+      finalHeaders.Authorization = `Bearer ${refreshedToken}`
+      response = await fetch(requestUrl, requestInit)
+    }
+    if (!refreshedToken || response.status === 401) {
+      handleUnauthorized()
+    }
   }
 
   if (!response.ok) {
@@ -79,10 +88,41 @@ async function request<TResponse>(
 }
 
 function handleUnauthorized(): void {
-  // TODO: attempt a silent refresh against /auth/refresh once the backend
-  // contract is confirmed. For now, drop the session so the UI routes the
-  // user back to /login via the auth guard.
+  localStorage.removeItem("refreshToken")
   useAuthStore.getState().logout()
+}
+
+let refreshInFlight: Promise<string | null> | null = null
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight
+  refreshInFlight = (async () => {
+    const refreshToken = localStorage.getItem("refreshToken")
+    const user = useAuthStore.getState().user
+    if (!refreshToken || !user) return null
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      })
+      if (!response.ok) return null
+      const data = await response.json() as { access_token?: string; refresh_token?: string }
+      if (!data.access_token || !data.refresh_token) return null
+      localStorage.setItem("refreshToken", data.refresh_token)
+      useAuthStore.getState().setSession(user, data.access_token)
+      return data.access_token
+    } catch {
+      return null
+    }
+  })()
+
+  try {
+    return await refreshInFlight
+  } finally {
+    refreshInFlight = null
+  }
 }
 
 export const apiClient = {
@@ -100,4 +140,24 @@ export const apiClient = {
 
   delete: <T>(path: string, options?: Omit<RequestOptions, "method" | "body">) =>
     request<T>(path, { ...options, method: "DELETE" }),
+
+  upload: <T>(path: string, formData: FormData) =>
+    request<T>(path, { method: "POST", body: formData }),
+
+  download: async (path: string): Promise<Blob> => {
+    let token = useAuthStore.getState().accessToken
+    const makeRequest = (accessToken: string | null) => fetch(`${API_BASE_URL}${path}`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    })
+    let response = await makeRequest(token)
+    if (response.status === 401) {
+      token = await refreshAccessToken()
+      if (token) response = await makeRequest(token)
+      if (!token || response.status === 401) handleUnauthorized()
+    }
+    if (!response.ok) {
+      throw new ApiError(response.status, `Request failed: GET ${path} (${response.status})`, null)
+    }
+    return response.blob()
+  },
 }

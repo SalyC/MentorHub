@@ -46,6 +46,18 @@ func (m *mockUserRepository) SetBlocked(ctx context.Context, id uuid.UUID, block
 func (m *mockUserRepository) SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error {
 	return nil
 }
+func (m *mockUserRepository) UpdateProfile(context.Context, uuid.UUID, string, string, string) error {
+	return nil
+}
+func (m *mockUserRepository) GetProfileStats(context.Context, uuid.UUID) (ProfileStats, error) {
+	return ProfileStats{}, nil
+}
+func (m *mockUserRepository) GetNotifications(context.Context, uuid.UUID) ([]Notification, error) {
+	return []Notification{}, nil
+}
+func (m *mockUserRepository) MarkNotificationRead(context.Context, uuid.UUID, uuid.UUID) error {
+	return nil
+}
 
 func (p *mockProducer) WriteMessages(ctx context.Context, msgs ...kafka.Message) error {
 	return nil

@@ -56,6 +56,16 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	allowed, err := h.repo.CanAccessCourse(r.Context(), courseID, claims.UserID)
+	if err != nil {
+		http.Error(w, "failed to verify course access", http.StatusInternalServerError)
+		return
+	}
+	if !allowed {
+		http.Error(w, "only course participants can access this chat", http.StatusForbidden)
+		return
+	}
+
 	email, err := h.repo.GetUserEmail(r.Context(), claims.UserID)
 	if err != nil {
 		http.Error(w, "user not found", http.StatusUnauthorized)
@@ -88,6 +98,21 @@ func (h *Handler) GetHistory(w http.ResponseWriter, r *http.Request) {
 	courseID, err := uuid.Parse(courseIDStr)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	allowed, err := h.repo.CanAccessCourse(r.Context(), courseID, userID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !allowed {
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]string{"error": "only course participants can access this chat"})
 		return
 	}
 

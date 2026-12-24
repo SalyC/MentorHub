@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,13 +16,15 @@ import (
 )
 
 var (
-	ErrEmailTaken         = errors.New("email already taken")
-	ErrInvalidCredentials = errors.New("invalid credentials")
-	ErrInvalidToken       = errors.New("invalid token")
-	ErrUserBlocked        = errors.New("user is blocked")
-	ErrInvalidRole        = errors.New("invalid user role")
-	ErrUserNotFound       = errors.New("user not found")
-	ErrCannotModifySelf   = errors.New("administrators cannot modify their own access")
+	ErrEmailTaken           = errors.New("email already taken")
+	ErrInvalidCredentials   = errors.New("invalid credentials")
+	ErrInvalidToken         = errors.New("invalid token")
+	ErrUserBlocked          = errors.New("user is blocked")
+	ErrInvalidRole          = errors.New("invalid user role")
+	ErrUserNotFound         = errors.New("user not found")
+	ErrCannotModifySelf     = errors.New("administrators cannot modify their own access")
+	ErrInvalidProfile       = errors.New("invalid profile data")
+	ErrNotificationNotFound = errors.New("notification not found")
 )
 
 type UserRegisteredEvent struct {
@@ -38,6 +41,10 @@ type UserRepository interface {
 	UpdateRole(ctx context.Context, id uuid.UUID, role Role) error
 	SetBlocked(ctx context.Context, id uuid.UUID, blocked bool) error
 	SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error
+	UpdateProfile(ctx context.Context, id uuid.UUID, firstName, lastName, avatarURL string) error
+	GetProfileStats(ctx context.Context, id uuid.UUID) (ProfileStats, error)
+	GetNotifications(ctx context.Context, userID uuid.UUID) ([]Notification, error)
+	MarkNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error
 }
 
 type EventProducer interface {
@@ -243,6 +250,48 @@ func (s *Service) GetUser(ctx context.Context, userID uuid.UUID) (*User, error) 
 		return nil, fmt.Errorf("get user: %w", err)
 	}
 	return user, nil
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, userID uuid.UUID, firstName, lastName, avatarURL string) (*User, error) {
+	firstName = strings.TrimSpace(firstName)
+	lastName = strings.TrimSpace(lastName)
+	avatarURL = strings.TrimSpace(avatarURL)
+	if len(firstName) > 100 || len(lastName) > 100 || len(avatarURL) > 400000 {
+		return nil, ErrInvalidProfile
+	}
+	if err := s.userRepo.UpdateProfile(ctx, userID, firstName, lastName, avatarURL); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("update profile: %w", err)
+	}
+	return s.GetUser(ctx, userID)
+}
+
+func (s *Service) GetProfileStats(ctx context.Context, userID uuid.UUID) (ProfileStats, error) {
+	stats, err := s.userRepo.GetProfileStats(ctx, userID)
+	if err != nil {
+		return ProfileStats{}, fmt.Errorf("get profile stats: %w", err)
+	}
+	return stats, nil
+}
+
+func (s *Service) GetNotifications(ctx context.Context, userID uuid.UUID) ([]Notification, error) {
+	notifications, err := s.userRepo.GetNotifications(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("get notifications: %w", err)
+	}
+	return notifications, nil
+}
+
+func (s *Service) MarkNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error {
+	if err := s.userRepo.MarkNotificationRead(ctx, userID, notificationID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotificationNotFound
+		}
+		return fmt.Errorf("mark notification read: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) ListUsers(ctx context.Context) ([]AdminUser, error) {

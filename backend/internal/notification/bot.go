@@ -158,7 +158,8 @@ func (b *Bot) handleUpdate(ctx context.Context, update TelegramUpdate) error {
 		UPDATE users AS u
 		SET telegram_chat_id = $1,
 			telegram_link_code = NULL,
-			telegram_link_expires_at = NULL
+			telegram_link_expires_at = NULL,
+			is_verified = TRUE
 		FROM candidate
 		WHERE u.id = candidate.id`,
 		update.Message.Chat.ID,

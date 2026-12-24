@@ -62,7 +62,10 @@ func main() {
 		r.Post("/logout", authHandler.Logout)
 
 		r.With(authenticated).Get("/me", authHandler.GetMe)
+		r.With(authenticated).Put("/me", authHandler.UpdateMe)
 		r.With(authenticated).Get("/telegram/link", authHandler.GetTelegramLink)
+		r.With(authenticated).Get("/notifications", authHandler.GetNotifications)
+		r.With(authenticated).Put("/notifications/{notificationID}/read", authHandler.MarkNotificationRead)
 
 		r.With(authenticated, adminOnly).Get("/admin/users", authHandler.ListAdminUsers)
 		r.With(authenticated, adminOnly).Get("/admin/stats", authHandler.GetAdminStats)

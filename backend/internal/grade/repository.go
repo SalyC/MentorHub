@@ -24,12 +24,19 @@ const (
 	queryInsertSubmission = `INSERT INTO submissions (id, assignment_id, student_id, content, submitted_at) VALUES (:id, :assignment_id, :student_id, :content, :submitted_at)`
 
 	querySelectSubmissionsByAssignmentID = `SELECT * FROM submissions WHERE assignment_id = $1 ORDER BY submitted_at ASC`
-	queryAssignmentCourseID              = `SELECT course_id FROM assignments WHERE id = $1`
-	queryStudentEnrolled                 = `SELECT EXISTS (SELECT 1 FROM enrollments WHERE course_id = $1 AND student_id = $2)`
-	querySubmissionGradeInfo             = `SELECT a.max_score, c.mentor_id FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id WHERE s.id = $1`
-	queryAssignmentMentorID              = `SELECT c.mentor_id FROM assignments a JOIN courses c ON c.id = a.course_id WHERE a.id = $1`
-	queryCourseMentorID                  = `SELECT mentor_id FROM courses WHERE id = $1`
-	queryGradeSubmission                 = `UPDATE submissions s SET score = $1, feedback = $2, graded_at = NOW() FROM assignments a WHERE s.id = $3 AND a.id = s.assignment_id AND $1 BETWEEN 0 AND a.max_score`
+	querySelectStudentSubmissions        = `SELECT s.*, a.title AS assignment_title, a.max_score, a.deadline, c.title AS course_title
+		FROM submissions s
+		JOIN assignments a ON a.id = s.assignment_id
+		JOIN courses c ON c.id = a.course_id
+		WHERE s.student_id = $1
+		ORDER BY s.submitted_at DESC`
+	querySelectAssignmentByID = `SELECT * FROM assignments WHERE id = $1`
+	queryAssignmentCourseID   = `SELECT course_id FROM assignments WHERE id = $1`
+	queryStudentEnrolled      = `SELECT EXISTS (SELECT 1 FROM enrollments WHERE course_id = $1 AND student_id = $2)`
+	querySubmissionGradeInfo  = `SELECT a.max_score, c.mentor_id FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id WHERE s.id = $1`
+	queryAssignmentMentorID   = `SELECT c.mentor_id FROM assignments a JOIN courses c ON c.id = a.course_id WHERE a.id = $1`
+	queryCourseMentorID       = `SELECT mentor_id FROM courses WHERE id = $1`
+	queryGradeSubmission      = `UPDATE submissions s SET score = $1, feedback = $2, graded_at = NOW() FROM assignments a WHERE s.id = $3 AND a.id = s.assignment_id AND $1 BETWEEN 0 AND a.max_score`
 )
 
 type SubmissionGradeInfo struct {
@@ -51,6 +58,14 @@ func (r *GradeRepository) GetAssignmentsByCourseID(ctx context.Context, courseID
 		return nil, fmt.Errorf("select assignment: %w", err)
 	}
 	return assignments, nil
+}
+
+func (r *GradeRepository) GetAssignmentByID(ctx context.Context, assignmentID uuid.UUID) (*Assignment, error) {
+	var assignment Assignment
+	if err := r.db.GetContext(ctx, &assignment, querySelectAssignmentByID, assignmentID); err != nil {
+		return nil, fmt.Errorf("select assignment by ID: %w", err)
+	}
+	return &assignment, nil
 }
 
 func (r *GradeRepository) GetAssignmentCourseID(ctx context.Context, assignmentID uuid.UUID) (uuid.UUID, error) {
@@ -83,6 +98,14 @@ func (r *GradeRepository) GetSubmissionsByAssignmentID(ctx context.Context, assi
 		return nil, fmt.Errorf("select submissions: %w", err)
 	}
 	return submission, nil
+}
+
+func (r *GradeRepository) GetSubmissionsByStudentID(ctx context.Context, studentID uuid.UUID) ([]Submission, error) {
+	submissions := make([]Submission, 0)
+	if err := r.db.SelectContext(ctx, &submissions, querySelectStudentSubmissions, studentID); err != nil {
+		return nil, fmt.Errorf("select student submissions: %w", err)
+	}
+	return submissions, nil
 }
 
 func (r *GradeRepository) GetSubmissionGradeInfo(ctx context.Context, submissionID uuid.UUID) (SubmissionGradeInfo, error) {

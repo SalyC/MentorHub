@@ -21,6 +21,7 @@ var (
 	ErrInvalidMaxScore    = errors.New("assignment maximum score must be greater than zero")
 	ErrForbidden          = errors.New("user cannot manage this course")
 	ErrNotEnrolled        = errors.New("student is not enrolled in this course")
+	ErrDeadlinePassed     = errors.New("assignment deadline has passed")
 )
 
 type SubmissionGradedEvent struct {
@@ -36,10 +37,12 @@ type Service struct {
 type gradeRepository interface {
 	CreateAssignment(context.Context, *Assignment) error
 	GetAssignmentsByCourseID(context.Context, uuid.UUID) ([]Assignment, error)
+	GetAssignmentByID(context.Context, uuid.UUID) (*Assignment, error)
 	GetAssignmentCourseID(context.Context, uuid.UUID) (uuid.UUID, error)
 	IsStudentEnrolled(context.Context, uuid.UUID, uuid.UUID) (bool, error)
 	CreateSubmission(context.Context, *Submission) error
 	GetSubmissionsByAssignmentID(context.Context, uuid.UUID) ([]Submission, error)
+	GetSubmissionsByStudentID(context.Context, uuid.UUID) ([]Submission, error)
 	GetSubmissionGradeInfo(context.Context, uuid.UUID) (SubmissionGradeInfo, error)
 	GetAssignmentMentorID(context.Context, uuid.UUID) (uuid.UUID, error)
 	GetCourseMentorID(context.Context, uuid.UUID) (uuid.UUID, error)
@@ -90,14 +93,17 @@ func (s *Service) GetAssignments(ctx context.Context, courseID uuid.UUID) ([]Ass
 }
 
 func (s *Service) SubmitAssignment(ctx context.Context, assignmentID, studentID uuid.UUID, content string) (*Submission, error) {
-	courseID, err := s.repo.GetAssignmentCourseID(ctx, assignmentID)
+	assignment, err := s.repo.GetAssignmentByID(ctx, assignmentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrAssignmentNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get assignment for submission: %w", err)
 	}
-	enrolled, err := s.repo.IsStudentEnrolled(ctx, courseID, studentID)
+	if time.Now().After(assignment.Deadline) {
+		return nil, ErrDeadlinePassed
+	}
+	enrolled, err := s.repo.IsStudentEnrolled(ctx, assignment.CourseID, studentID)
 	if err != nil {
 		return nil, fmt.Errorf("check enrollment for submission: %w", err)
 	}
@@ -117,6 +123,14 @@ func (s *Service) SubmitAssignment(ctx context.Context, assignmentID, studentID 
 		return nil, fmt.Errorf("create submissions: %w", err)
 	}
 	return &subm, nil
+}
+
+func (s *Service) GetStudentSubmissions(ctx context.Context, studentID uuid.UUID) ([]Submission, error) {
+	submissions, err := s.repo.GetSubmissionsByStudentID(ctx, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("get student submissions: %w", err)
+	}
+	return submissions, nil
 }
 
 func (s *Service) GetSubmissions(ctx context.Context, assignmentID, userID uuid.UUID, role auth.Role) ([]Submission, error) {

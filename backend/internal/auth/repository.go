@@ -22,6 +22,29 @@ const (
 		(SELECT COUNT(*) FROM assignments) AS assignments_count,
 		(SELECT COUNT(*) FROM submissions) AS submissions_count,
 		(SELECT COUNT(*) FROM chat_messages) AS chat_messages_count`
+	queryUpdateProfile = `UPDATE users SET first_name = $1, last_name = $2, avatar_url = $3, updated_at = NOW() WHERE id = $4`
+	queryProfileStats  = `SELECT
+		(SELECT COUNT(*) FROM enrollments WHERE student_id = $1) AS enrolled_courses_count,
+		(SELECT COUNT(*)
+			FROM enrollments e
+			WHERE e.student_id = $1
+				AND EXISTS (SELECT 1 FROM assignments a WHERE a.course_id = e.course_id)
+				AND NOT EXISTS (
+					SELECT 1
+					FROM assignments a
+					WHERE a.course_id = e.course_id
+						AND NOT EXISTS (
+							SELECT 1 FROM submissions s
+							WHERE s.assignment_id = a.id
+								AND s.student_id = e.student_id
+								AND s.graded_at IS NOT NULL
+						)
+				)) AS completed_courses_count,
+		(SELECT COUNT(*) FROM courses WHERE mentor_id = $1) AS mentor_courses_count`
+	queryUserNotifications = `SELECT id, type, title, body, link, created_at, read_at
+		FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100`
+	queryMarkNotificationRead = `UPDATE notifications SET read_at = COALESCE(read_at, NOW())
+		WHERE id = $1 AND user_id = $2`
 )
 
 type PostgresUserRepository struct {
@@ -96,6 +119,48 @@ func (r *PostgresUserRepository) GetAdminStats(ctx context.Context) (AdminStats,
 		return AdminStats{}, fmt.Errorf("select admin stats: %w", err)
 	}
 	return stats, nil
+}
+
+func (r *PostgresUserRepository) UpdateProfile(ctx context.Context, id uuid.UUID, firstName, lastName, avatarURL string) error {
+	result, err := r.db.ExecContext(ctx, queryUpdateProfile, firstName, lastName, avatarURL, id)
+	if err != nil {
+		return fmt.Errorf("update profile: %w", err)
+	}
+	if err := requireUpdatedUser(result); err != nil {
+		return fmt.Errorf("update profile: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) GetProfileStats(ctx context.Context, id uuid.UUID) (ProfileStats, error) {
+	var stats ProfileStats
+	if err := r.db.GetContext(ctx, &stats, queryProfileStats, id); err != nil {
+		return ProfileStats{}, fmt.Errorf("select profile stats: %w", err)
+	}
+	return stats, nil
+}
+
+func (r *PostgresUserRepository) GetNotifications(ctx context.Context, userID uuid.UUID) ([]Notification, error) {
+	notifications := make([]Notification, 0)
+	if err := r.db.SelectContext(ctx, &notifications, queryUserNotifications, userID); err != nil {
+		return nil, fmt.Errorf("select user notifications: %w", err)
+	}
+	return notifications, nil
+}
+
+func (r *PostgresUserRepository) MarkNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error {
+	result, err := r.db.ExecContext(ctx, queryMarkNotificationRead, notificationID, userID)
+	if err != nil {
+		return fmt.Errorf("mark notification read: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get notification update row count: %w", err)
+	}
+	if rowsAffected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (r *PostgresUserRepository) SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error {

@@ -84,9 +84,15 @@ func (c *Consumer) notifyStudent(ctx context.Context, event SubmissionGradedEven
 		return fmt.Errorf("parse submission ID %q: %w", event.SubmissionID, err)
 	}
 
-	var studentID uuid.UUID
-	err = c.db.GetContext(ctx, &studentID,
-		`SELECT student_id FROM submissions WHERE id = $1`,
+	var recipient struct {
+		StudentID uuid.UUID `db:"student_id"`
+		CourseID  uuid.UUID `db:"course_id"`
+	}
+	err = c.db.GetContext(ctx, &recipient,
+		`SELECT s.student_id, a.course_id
+		FROM submissions s
+		JOIN assignments a ON a.id = s.assignment_id
+		WHERE s.id = $1`,
 		submissionID,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -97,20 +103,30 @@ func (c *Consumer) notifyStudent(ctx context.Context, event SubmissionGradedEven
 		return fmt.Errorf("find student for submission %s: %w", event.SubmissionID, err)
 	}
 
+	body := fmt.Sprintf("Ваша работа оценена!\nБалл: %d\nКомментарий: %s", event.Score, event.Feedback)
+	if _, err := c.db.ExecContext(ctx,
+		`INSERT INTO notifications (id, user_id, type, title, body, link, reference_id)
+		VALUES ($1, $2, 'submission_graded', 'Работа проверена', $3, $4, $5)
+		ON CONFLICT (user_id, type, reference_id) WHERE reference_id IS NOT NULL DO NOTHING`,
+		uuid.New(), recipient.StudentID, body, "/courses/"+recipient.CourseID.String(), submissionID,
+	); err != nil {
+		return fmt.Errorf("save grade notification for student %s: %w", recipient.StudentID, err)
+	}
+
 	var chatID int64
 	err = c.db.GetContext(ctx, &chatID,
 		`SELECT telegram_chat_id FROM users WHERE id = $1 AND telegram_chat_id IS NOT NULL`,
-		studentID,
+		recipient.StudentID,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		log.Printf("у студента для работы %s нет привязанного Telegram; уведомление пропущено", event.SubmissionID)
+		log.Printf("у студента для работы %s нет привязанного Telegram; отправлено внутреннее уведомление", event.SubmissionID)
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("find Telegram chat for student %s: %w", studentID, err)
+		return fmt.Errorf("find Telegram chat for student %s: %w", recipient.StudentID, err)
 	}
 
-	if err := SendMessageContext(ctx, c.token, chatID, formatGradedNotification(event)); err != nil {
+	if err := SendMessageContext(ctx, c.token, chatID, body); err != nil {
 		return fmt.Errorf("send grade notification for submission %s: %w", event.SubmissionID, err)
 	}
 	return nil

@@ -106,6 +106,9 @@ func (h *Handler) SubmitAssignment(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrNotEnrolled):
 			w.WriteHeader(http.StatusForbidden)
 			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+		case errors.Is(err, ErrDeadlinePassed):
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
 		default:
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to submit assignment"})
@@ -115,6 +118,24 @@ func (h *Handler) SubmitAssignment(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(subm)
+}
+
+func (h *Handler) GetMySubmissions(w http.ResponseWriter, r *http.Request) {
+	studentID, ok := course.UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	submissions, err := h.service.GetStudentSubmissions(r.Context(), studentID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to get your submissions"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(submissions); err != nil {
+		http.Error(w, "failed to encode submissions", http.StatusInternalServerError)
+	}
 }
 
 func (h *Handler) GradeSubmission(w http.ResponseWriter, r *http.Request) {

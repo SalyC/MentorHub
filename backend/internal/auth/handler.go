@@ -37,10 +37,16 @@ type AuthResponse struct {
 	RefreshToken string       `json:"refresh_token"`
 }
 type UserResponse struct {
-	ID             string `json:"id"`
-	Email          string `json:"email"`
-	Role           string `json:"role"`
-	TelegramLinked bool   `json:"telegram_linked"`
+	ID             string       `json:"id"`
+	Email          string       `json:"email"`
+	Role           string       `json:"role"`
+	TelegramLinked bool         `json:"telegram_linked"`
+	FirstName      string       `json:"first_name"`
+	LastName       string       `json:"last_name"`
+	AvatarURL      string       `json:"avatar_url"`
+	IsVerified     bool         `json:"is_verified"`
+	Status         string       `json:"status"`
+	ProfileStats   ProfileStats `json:"profile_stats"`
 }
 type ErrorResponse struct {
 	Error string `json:"error"`
@@ -57,6 +63,11 @@ func userResponse(user *User) UserResponse {
 		Email:          user.Email,
 		Role:           string(user.Role),
 		TelegramLinked: user.TelegramChatID != nil,
+		FirstName:      user.FirstName,
+		LastName:       user.LastName,
+		AvatarURL:      user.AvatarURL,
+		IsVerified:     user.IsVerified,
+		Status:         map[bool]string{true: "blocked", false: "active"}[user.IsBlocked],
 	}
 }
 
@@ -66,6 +77,12 @@ type UpdateRoleRequest struct {
 
 type SetBlockedRequest struct {
 	Blocked bool `json:"blocked"`
+}
+
+type UpdateProfileRequest struct {
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	AvatarURL string `json:"avatar_url"`
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {
@@ -242,10 +259,87 @@ func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
 		writeAdminServiceError(w, err)
 		return
 	}
+	stats, err := h.service.GetProfileStats(r.Context(), userID)
+	if err != nil {
+		writeAdminServiceError(w, err)
+		return
+	}
+	resp := userResponse(user)
+	resp.ProfileStats = stats
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(userResponse(user)); err != nil {
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		http.Error(w, "failed to encode user", http.StatusInternalServerError)
 	}
+}
+
+func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req UpdateProfileRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	user, err := h.service.UpdateProfile(r.Context(), userID, req.FirstName, req.LastName, req.AvatarURL)
+	if err != nil {
+		if errors.Is(err, ErrInvalidProfile) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeAdminServiceError(w, err)
+		return
+	}
+	stats, err := h.service.GetProfileStats(r.Context(), userID)
+	if err != nil {
+		writeAdminServiceError(w, err)
+		return
+	}
+	resp := userResponse(user)
+	resp.ProfileStats = stats
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+func (h *Handler) GetNotifications(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	notifications, err := h.service.GetNotifications(r.Context(), userID)
+	if err != nil {
+		writeAdminServiceError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(notifications); err != nil {
+		http.Error(w, "failed to encode notifications", http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) MarkNotificationRead(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	notificationID, err := uuid.Parse(r.PathValue("notificationID"))
+	if err != nil {
+		http.Error(w, "invalid notification ID", http.StatusBadRequest)
+		return
+	}
+	if err := h.service.MarkNotificationRead(r.Context(), userID, notificationID); err != nil {
+		if errors.Is(err, ErrNotificationNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		writeAdminServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) ListAdminUsers(w http.ResponseWriter, r *http.Request) {

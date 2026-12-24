@@ -18,12 +18,16 @@ type Assignment struct {
 }
 
 type Submission struct {
-	ID           uuid.UUID  `db:"id" json:"id"`
-	AssignmentID uuid.UUID  `db:"assignment_id" json:"assignment_id"`
-	StudentID    uuid.UUID  `db:"student_id" json:"student_id"`
-	Content      string     `db:"content" json:"content"`
-	Score        *int       `db:"score" json:"score"`
-	Feedback     *string    `db:"feedback" json:"feedback"`
-	SubmittedAt  time.Time  `db:"submitted_at" json:"submitted_at"`
-	GradedAt     *time.Time `db:"graded_at" json:"graded_at"`
+	ID              uuid.UUID  `db:"id" json:"id"`
+	AssignmentID    uuid.UUID  `db:"assignment_id" json:"assignment_id"`
+	StudentID       uuid.UUID  `db:"student_id" json:"student_id"`
+	Content         string     `db:"content" json:"content"`
+	AssignmentTitle string     `db:"assignment_title" json:"assignment_title,omitempty"`
+	CourseTitle     string     `db:"course_title" json:"course_title,omitempty"`
+	MaxScore        int        `db:"max_score" json:"max_score,omitempty"`
+	Deadline        time.Time  `db:"deadline" json:"deadline,omitempty"`
+	Score           *int       `db:"score" json:"score"`
+	Feedback        *string    `db:"feedback" json:"feedback"`
+	SubmittedAt     time.Time  `db:"submitted_at" json:"submitted_at"`
+	GradedAt        *time.Time `db:"graded_at" json:"graded_at"`
 }
