@@ -53,7 +53,7 @@ MentorHub — это веб-приложение, в котором:
 - **WebSocket** — чат в реальном времени
 
 ### Backend
-- **Go 1.22+** — язык разработки
+- **Go 1.27.5+** — язык разработки (версия, указанная в `backend/go.mod`)
 - **chi** — HTTP-роутер
 - **pgx** + **sqlx** — работа с PostgreSQL
 - **go-redis** — клиент Redis
@@ -142,7 +142,7 @@ mentorhub/
 
 ### Требования
 - **Node.js** 20+
-- **Go** 1.22+
+- **Go** 1.27.5+
 - **Docker Desktop** с Docker Compose
 
 ### 1. Клонирование
@@ -160,7 +160,7 @@ docker compose up -d
 ```
 
 Поднимутся PostgreSQL, Redis, Kafka и Kafka UI:
-- PostgreSQL: `localhost:5432`
+- PostgreSQL: `localhost:5433`
 - Redis: `localhost:6379`
 - Kafka: `localhost:9094`
 - Kafka UI: http://localhost:9000
@@ -200,6 +200,37 @@ npm run dev
 ```
 
 Фронтенд будет доступен на http://localhost:5173
+
+Проверки фронтенда:
+
+```bash
+npm run build
+npm run lint
+```
+
+### 6. Запуск сервисов бэкенда
+
+Открой отдельный терминал для каждого сервиса и из папки `backend` запусти:
+
+```bash
+go run ./cmd/auth
+go run ./cmd/chat
+go run ./cmd/course
+go run ./cmd/gateway
+go run ./cmd/grade
+```
+
+Для привязки Telegram укажи токен бота в `backend/.env` в переменной
+`TELEGRAM_BOT_TOKEN`, затем запусти отдельный сервис:
+
+```bash
+go run ./cmd/notification
+```
+
+Миграции `000006` и `000007` должны быть применены перед использованием привязки
+Telegram. Не публикуй значение `TELEGRAM_BOT_TOKEN`.
+Если сеть требует прокси, задай `HTTPS_PROXY` в том же терминале до запуска сервиса;
+не добавляй адрес с секретами в репозиторий.
 
 ---
 
@@ -244,8 +275,8 @@ npm run dev
 - [X] Backend: Auth Service
 - [x] Backend: Course Service
 - [x] Backend: Grade Service
-- [ ] Backend: Chat Service
-- [ ] Backend: Notification Service + Telegram-бот
+- [X] Backend: Chat Service
+- [~] Backend: Telegram-привязка и уведомления об оценках реализованы; end-to-end проверка ожидает доступ к Telegram API
 - [ ] Backend: API Gateway
 - [ ] Интеграция фронтенда с реальным API
 - [ ] Тестирование (unit + интеграционные)

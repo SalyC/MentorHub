@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +30,7 @@ type UserRepository interface {
 	Create(ctx context.Context, user *User) error
 	GetByEmail(ctx context.Context, email string) (*User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
+	SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error
 }
 
 type EventProducer interface {
@@ -208,4 +211,18 @@ func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 	}
 
 	return nil
+}
+
+func (s *Service) GenerateTelegramLinkCode(ctx context.Context, userID uuid.UUID) (string, error) {
+	randomBytes := make([]byte, 16)
+	if _, err := rand.Read(randomBytes); err != nil {
+		return "", fmt.Errorf("generate telegram link code: %w", err)
+	}
+	code := hex.EncodeToString(randomBytes)
+	err := s.userRepo.SetTelegramLinkCode(ctx, userID, code)
+	if err != nil {
+		return "", fmt.Errorf("save telegram link code: %w", err)
+	}
+
+	return code, nil
 }

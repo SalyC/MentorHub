@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { NavLink, useNavigate } from "react-router-dom"
+import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { useMutation } from "@tanstack/react-query"
 import { apiClient } from "@/lib/apiClient"
 import { ApiError } from "@/lib/apiClient"
@@ -26,6 +26,7 @@ function getErrorMessage(error: unknown): string {
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const setSession = useAuthStore((state) => state.setSession)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -41,7 +42,8 @@ export function LoginPage() {
         // TODO: переедет в httpOnly cookie.
         localStorage.setItem("refreshToken", data.refresh_token)
       }
-      navigate("/")
+      const returnTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname
+      navigate(returnTo ?? "/", { replace: true })
     },
   })
 

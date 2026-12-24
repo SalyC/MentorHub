@@ -1,6 +1,6 @@
 import { useAuthStore } from "@/store/authStore"
 
-const BASE_URL = "http://localhost:8080/api"
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api"
 
 export class ApiError extends Error {
   status: number
@@ -47,7 +47,7 @@ async function request<TResponse>(
     finalHeaders.Authorization = `Bearer ${accessToken}`
   }
 
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers: finalHeaders,
     body: body !== undefined ? JSON.stringify(body) : undefined,

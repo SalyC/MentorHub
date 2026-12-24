@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom"
-import { Menu, X, Bell, GraduationCap } from "lucide-react"
+import { Menu, X, GraduationCap } from "lucide-react"
 import { useAuth } from "@/hooks/useAuth"
 import { Button } from "@/components/ui/Button"
 import { cn } from "@/lib/utils"
@@ -47,18 +47,11 @@ export function Header({ mobileNavOpen, onToggleMobileNav }: HeaderProps) {
         <div className="flex items-center gap-3">
           {isAuthenticated ? (
             <>
-              <button
-                type="button"
-                aria-label="Уведомления"
-                className="hidden rounded p-2 text-ink-soft hover:bg-muted md:inline-flex"
-              >
-                <Bell className="h-5 w-5" />
-              </button>
               <NavLink
                 to="/profile"
                 className="hidden text-sm font-medium text-ink-soft hover:text-pine md:inline-block"
               >
-                {user?.name}
+                {user?.name || user?.email}
               </NavLink>
               <Button variant="outline" size="sm" className="hidden md:inline-flex" onClick={logout}>
                 Выйти

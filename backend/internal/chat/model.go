@@ -14,3 +14,11 @@ type Message struct {
 	Content     string    `db:"content" json:"content"`
 	CreatedAt   time.Time `db:"created_at" json:"created_at"`
 }
+
+type SocketEvent struct {
+	Type     string    `json:"type"`
+	Message  *Message  `json:"message,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	CourseID uuid.UUID `json:"-"`
+	Target   *Client   `json:"-"`
+}

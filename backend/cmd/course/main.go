@@ -35,8 +35,10 @@ func main() {
 	mux := http.NewServeMux()
 
 	//TODO:! ЗАЩИЩЕННЫЕ МАРШРУТЫ (онли авторизованные)
-	mux.Handle("POST /courses", course.AuthMiddleware(tm)(http.HandlerFunc(handler.CreateCourse)))
-	mux.Handle("POST /courses/{courseID}/modules", course.AuthMiddleware(tm)(http.HandlerFunc(handler.AddModule)))
+	authenticated := course.AuthMiddleware(tm)
+	mentorOrAdmin := course.RequireRoles(auth.RoleMentor, auth.RoleAdmin)
+	mux.Handle("POST /courses", authenticated(mentorOrAdmin(http.HandlerFunc(handler.CreateCourse))))
+	mux.Handle("POST /courses/{courseID}/modules", authenticated(mentorOrAdmin(http.HandlerFunc(handler.AddModule))))
 
 	//TODO:! ПУБЛИЧНЫЕ МАРШРУТЫ (абсолютли все имеют доступ)
 	mux.HandleFunc("GET /courses", handler.GetCourses)

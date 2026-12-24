@@ -8,6 +8,7 @@ import (
 
 	"github.com/SalyC/mentorhub/backend/internal/auth"
 	"github.com/SalyC/mentorhub/backend/internal/config"
+	"github.com/SalyC/mentorhub/backend/internal/course"
 	"github.com/SalyC/mentorhub/backend/internal/db"
 	"github.com/SalyC/mentorhub/backend/internal/kafkaclient"
 	"github.com/SalyC/mentorhub/backend/internal/redisclient"
@@ -57,6 +58,8 @@ func main() {
 		r.Post("/login", authHandler.Login)
 		r.Post("/refresh", authHandler.Refresh)
 		r.Post("/logout", authHandler.Logout)
+
+		r.With(course.AuthMiddleware(tokenManager)).Get("/telegram/link", authHandler.GetTelegramLink)
 	})
 
 	addr := fmt.Sprintf(":%d", cfg.App.Port)

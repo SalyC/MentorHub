@@ -18,7 +18,7 @@ export function HomePage() {
   })
 
   const filteredCourses = coursesQuery.data?.filter((course) =>
-    course.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+    `${course.title} ${course.description}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
   )
 
   return (
@@ -38,9 +38,12 @@ export function HomePage() {
 
       {coursesQuery.isLoading && <CourseGridSkeleton />}
       {coursesQuery.isError && (
-        <p className="rounded border border-danger-50 bg-danger-50 p-4 text-sm text-danger" role="alert">
-          Не удалось загрузить курсы. Попробуйте обновить страницу.
-        </p>
+        <div className="flex flex-wrap items-center gap-3 rounded border border-danger-50 bg-danger-50 p-4 text-sm text-danger" role="alert">
+          <span>Не удалось загрузить курсы.</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => coursesQuery.refetch()}>
+            Попробовать снова
+          </Button>
+        </div>
       )}
       {coursesQuery.isSuccess && filteredCourses?.length === 0 && (
         <p className="py-8 text-center text-ink-soft">Курсы не найдены.</p>
@@ -71,17 +74,11 @@ function CourseCard({ course }: { course: Course }) {
         <CardContent className="flex flex-1 flex-col gap-3 p-5">
           <div>
             <h2 className="font-display text-xl text-ink group-hover:text-pine">{course.title}</h2>
-            <p className="mt-1 text-sm text-ink-faint">Ментор ID: {course.mentor_id}</p>
           </div>
           <p className="text-sm leading-6 text-ink-soft">{course.description}</p>
-          <p className="mt-auto text-xs text-ink-faint">0 студентов</p>
+          <span className="mt-auto text-sm font-medium text-pine">Подробнее о курсе →</span>
         </CardContent>
       </Link>
-      <div className="px-5 pb-5">
-        <Button type="button" size="sm" variant="primary" disabled>
-          Скоро
-        </Button>
-      </div>
     </Card>
   )
 }

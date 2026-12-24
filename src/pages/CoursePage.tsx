@@ -1,6 +1,6 @@
-import { useParams } from "react-router-dom"
+import { Link, useParams } from "react-router-dom"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { Plus, Clock, CheckCircle2 } from "lucide-react"
+import { Plus, Clock, CheckCircle2, MessageCircle } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { Card, CardContent } from "@/components/ui/Card"
 import { Input } from "@/components/ui/Input"
@@ -38,7 +38,6 @@ export function CoursePage() {
   const [isGradeOpen, setIsGradeOpen] = useState(false)
   const [gradeScore, setGradeScore] = useState("")
   const [gradeFeedback, setGradeFeedback] = useState("")
-  const [activeSubmissionId, setActiveSubmissionId] = useState("")
 
   // --- Запросы ---
   const courseQuery = useQuery({ queryKey: ["course", id], queryFn: () => apiClient.get<Course>(`/courses/${id}`) })
@@ -60,7 +59,13 @@ export function CoursePage() {
   })
 
   const createAssignmentMutation = useMutation({
-    mutationFn: (payload: any) => apiClient.post("/assignments", payload),
+    mutationFn: (payload: {
+      course_id: string
+      title: string
+      description: string
+      max_score: number
+      deadline: string
+    }) => apiClient.post("/assignments", payload),
     onSuccess: () => { setAssignTitle(""); setAssignDesc(""); setAssignMaxScore("100"); setAssignDeadline(""); setIsAssignOpen(false); queryClient.invalidateQueries({ queryKey: ["assignments", id] }); toast.success("Задание создано!") },
     onError: () => toast.error("Ошибка при создании задания"),
   })
@@ -73,7 +78,7 @@ export function CoursePage() {
 
   const gradeSubmissionMutation = useMutation({
     mutationFn: (payload: { id: string; score: number; feedback: string }) => apiClient.post(`/submissions/${payload.id}/grade`, { score: payload.score, feedback: payload.feedback }),
-    onSuccess: () => { setGradeScore(""); setGradeFeedback(""); setActiveSubmissionId(""); queryClient.invalidateQueries({ queryKey: ["submissions", activeAssignmentId] }); toast.success("Оценка выставлена!") },
+    onSuccess: () => { setGradeScore(""); setGradeFeedback(""); queryClient.invalidateQueries({ queryKey: ["submissions", activeAssignmentId] }); toast.success("Оценка выставлена!") },
     onError: () => toast.error("Ошибка при выставлении оценки"),
   })
 
@@ -81,12 +86,12 @@ export function CoursePage() {
   const handleAddModule = (e: React.FormEvent) => { e.preventDefault(); addModuleMutation.mutate({ title: modTitle, content: modContent, order_index: Number(modOrder) }) }
   const handleCreateAssignment = (e: React.FormEvent) => { e.preventDefault(); createAssignmentMutation.mutate({ course_id: id, title: assignTitle, description: assignDesc, max_score: Number(assignMaxScore), deadline: new Date(assignDeadline).toISOString() }) }
   const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); submitAssignmentMutation.mutate({ assignment_id: activeAssignmentId, content: submitContent }) }
-  // const handleGrade = (e: React.FormEvent) => { e.preventDefault(); gradeSubmissionMutation.mutate({ id: activeSubmissionId, score: Number(gradeScore), feedback: gradeFeedback }) }
 
   if (courseQuery.isLoading) return <CourseSkeleton />
   if (courseQuery.isError || !courseQuery.data) return <p className="text-danger">Курс не найден</p>
 
   const course = courseQuery.data
+  const activeAssignment = assignmentsQuery.data?.find((assignment) => assignment.id === activeAssignmentId)
   const isMentor = user?.role === "mentor" || user?.role === "admin"
 
   return (
@@ -97,6 +102,14 @@ export function CoursePage() {
         <div className="flex flex-col items-start gap-4">
           <h1 className="mt-2 font-display text-3xl text-ink">{course.title}</h1>
           <p className="leading-7 text-ink-soft">{course.description}</p>
+          {user && (
+            <Button asChild variant="outline" className="mt-1">
+              <Link to={`/chat/${course.id}`}>
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                Перейти в чат курса
+              </Link>
+            </Button>
+          )}
         </div>
       </section>
 
@@ -120,6 +133,20 @@ export function CoursePage() {
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
+          {modulesQuery.isLoading && (
+            <p className="text-sm text-ink-faint" role="status">Загружаем модули...</p>
+          )}
+          {modulesQuery.isError && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-danger" role="alert">
+              <span>Не удалось загрузить модули.</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => modulesQuery.refetch()}>
+                Повторить
+              </Button>
+            </div>
+          )}
+          {modulesQuery.isSuccess && (modulesQuery.data ?? []).length === 0 && (
+            <p className="text-sm text-ink-faint">Материалы курса скоро появятся.</p>
+          )}
           {modulesQuery.data?.map((module, index) => (
             <Card key={module.id}>
               <CardContent className="flex gap-4 p-5">
@@ -153,7 +180,20 @@ export function CoursePage() {
         </div>
         
         <div className="grid gap-3">
-          {assignmentsQuery.data?.length === 0 && <p className="text-sm text-ink-faint">Заданий пока нет.</p>}
+          {assignmentsQuery.isLoading && (
+            <p className="text-sm text-ink-faint" role="status">Загружаем задания...</p>
+          )}
+          {assignmentsQuery.isError && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-danger" role="alert">
+              <span>Не удалось загрузить задания.</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => assignmentsQuery.refetch()}>
+                Повторить
+              </Button>
+            </div>
+          )}
+          {assignmentsQuery.isSuccess && (assignmentsQuery.data ?? []).length === 0 && (
+            <p className="text-sm text-ink-faint">Заданий пока нет.</p>
+          )}
           {assignmentsQuery.data?.map((assignment) => (
             <Card key={assignment.id}>
               <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5">
@@ -205,11 +245,11 @@ export function CoursePage() {
                 </div>
                 <p className="text-sm bg-white p-3 rounded border">{sub.content}</p>
                 
-                {sub.score === null && (
+                {sub.score === null && activeAssignment && (
                   <form onSubmit={(e) => { e.preventDefault(); gradeSubmissionMutation.mutate({ id: sub.id, score: Number(gradeScore), feedback: gradeFeedback }); }} className="flex flex-col gap-2 mt-2">
                     <div className="flex gap-2">
-                      <Input type="number" placeholder="Оценка" className="w-24" value={gradeScore} onChange={(e) => { setGradeScore(e.target.value); setActiveSubmissionId(sub.id); }} required />
-                      <Input placeholder="Комментарий" value={gradeFeedback} onChange={(e) => { setGradeFeedback(e.target.value); setActiveSubmissionId(sub.id); }} />
+                      <Input type="number" min={0} max={activeAssignment.max_score} step={1} placeholder={`Оценка (0–${activeAssignment.max_score})`} className="w-32" value={gradeScore} onChange={(e) => setGradeScore(e.target.value)} required />
+                      <Input placeholder="Комментарий" value={gradeFeedback} onChange={(e) => setGradeFeedback(e.target.value)} />
                     </div>
                     <Button type="submit" size="sm" disabled={gradeSubmissionMutation.isPending}>Оценить</Button>
                   </form>

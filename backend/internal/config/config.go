@@ -2,27 +2,30 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	App   AppConfig
-	DB    DBConfig
-	Redis RedisConfig
-	Kafka KafkaConfig
-	JWT   JWTConfig
+	App      AppConfig
+	DB       DBConfig
+	Redis    RedisConfig
+	Kafka    KafkaConfig
+	JWT      JWTConfig
+	Telegram TelegramConfig
 }
 
 type AppConfig struct {
-	Env         string
-	Port        int
-	GatewayPort int
-	CoursePort  int
-	GradePort   int
-	LogLevel    string
-	ChatPort    int
+	Env            string
+	Port           int
+	GatewayPort    int
+	CoursePort     int
+	GradePort      int
+	LogLevel       string
+	ChatPort       int
+	AllowedOrigins []string
 }
 
 type DBConfig struct {
@@ -49,6 +52,10 @@ type JWTConfig struct {
 	Secret     string
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
+}
+
+type TelegramConfig struct {
+	BotToken string
 }
 
 func (c DBConfig) DSN() string {
@@ -93,6 +100,10 @@ func Load() (*Config, error) {
 		CoursePort:  coursePort,
 		GradePort:   gradePort,
 		ChatPort:    chatPort,
+		AllowedOrigins: splitCSV(getEnvDefault(
+			"CORS_ALLOWED_ORIGINS",
+			"http://localhost:5173,http://127.0.0.1:5173",
+		)),
 	}
 
 	dbHost, err := getEnv("DB_HOST")
@@ -169,11 +180,28 @@ func Load() (*Config, error) {
 		RefreshTTL: refreshTTL,
 	}
 
+	telegramToken := getEnvDefault("TELEGRAM_BOT_TOKEN", "")
+	telegramCfg := TelegramConfig{
+		BotToken: telegramToken,
+	}
+
 	return &Config{
-		App:   app,
-		DB:    db,
-		Redis: redisCfg,
-		Kafka: kafkaCfg,
-		JWT:   jwtCfg,
+		App:      app,
+		DB:       db,
+		Redis:    redisCfg,
+		Kafka:    kafkaCfg,
+		JWT:      jwtCfg,
+		Telegram: telegramCfg,
 	}, nil
+}
+
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if origin := strings.TrimSpace(part); origin != "" {
+			result = append(result, origin)
+		}
+	}
+	return result
 }

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -64,6 +65,26 @@ func (r *PostgresUserRepository) SetBlocked(ctx context.Context, id uuid.UUID, b
 	_, err := r.db.ExecContext(ctx, queryUpdateUserBlocked, blocked, id)
 	if err != nil {
 		return fmt.Errorf("update user blocked: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error {
+	result, err := r.db.ExecContext(
+		ctx,
+		`UPDATE users SET telegram_link_code = $1, telegram_link_expires_at = NOW() + INTERVAL '15 minutes' WHERE id = $2 AND telegram_chat_id IS NULL`,
+		code,
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("set telegram link code: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get telegram link update count: %w", err)
+	}
+	if rowsAffected == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }

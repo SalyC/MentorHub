@@ -11,19 +11,29 @@ import (
 )
 
 type Handler struct {
-	hub  *Hub
-	repo *ChatRepository
-	tm   *auth.TokenManager
+	hub            *Hub
+	repo           *ChatRepository
+	tm             *auth.TokenManager
+	allowedOrigins []string
 }
 
-func NewHandler(hub *Hub, repo *ChatRepository, tm *auth.TokenManager) *Handler {
-	return &Handler{hub: hub, repo: repo, tm: tm}
+func NewHandler(hub *Hub, repo *ChatRepository, tm *auth.TokenManager, allowedOrigins []string) *Handler {
+	return &Handler{hub: hub, repo: repo, tm: tm, allowedOrigins: allowedOrigins}
 }
 
 func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	var upgrader = websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
-			return true
+			origin := r.Header.Get("Origin")
+			if origin == "" {
+				return true
+			}
+			for _, allowedOrigin := range h.allowedOrigins {
+				if origin == allowedOrigin {
+					return true
+				}
+			}
+			return false
 		},
 	}
 
@@ -48,7 +58,8 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	email, err := h.repo.GetUserEmail(r.Context(), claims.UserID)
 	if err != nil {
-		email = "Unknown User"
+		http.Error(w, "user not found", http.StatusUnauthorized)
+		return
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
@@ -60,7 +71,7 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	client := &Client{
 		hub:       h.hub,
 		conn:      conn,
-		send:      make(chan *Message),
+		send:      make(chan *SocketEvent, 32),
 		courseID:  courseID,
 		userID:    claims.UserID,
 		userEmail: email,
@@ -87,5 +98,6 @@ func (h *Handler) GetHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(msgs)
 }
