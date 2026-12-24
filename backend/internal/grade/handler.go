@@ -2,9 +2,11 @@ package grade
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/SalyC/mentorhub/backend/internal/course"
 	"github.com/google/uuid"
 )
 
@@ -45,15 +47,34 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(ErrorResponse{Error: "invalid request body"})
 		return
 	}
-	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	userID, ok := course.UserIDFromContext(r.Context())
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	_ = userID
+	role, ok := course.UserRoleFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 
-	assignment, err := h.service.CreateAssignment(r.Context(), req.CourseID, req.Title, req.Description, req.MaxScore, req.Deadline)
+	assignment, err := h.service.CreateAssignment(r.Context(), req.CourseID, userID, role, req.Title, req.Description, req.MaxScore, req.Deadline)
 	if err != nil {
+		if errors.Is(err, ErrForbidden) {
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
+		if errors.Is(err, ErrCourseNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
+		if errors.Is(err, ErrInvalidMaxScore) {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to create assignment"})
 		return
@@ -70,7 +91,7 @@ func (h *Handler) SubmitAssignment(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(ErrorResponse{Error: "invalid request body"})
 		return
 	}
-	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	userID, ok := course.UserIDFromContext(r.Context())
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -102,8 +123,34 @@ func (h *Handler) GradeSubmission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.GradeSubmission(r.Context(), submID, req.Score, req.Feedback); err != nil {
+	userID, ok := course.UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	role, ok := course.UserRoleFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	if err := h.service.GradeSubmission(r.Context(), submID, userID, role, req.Score, req.Feedback); err != nil {
+		if errors.Is(err, ErrInvalidScore) {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
+		if errors.Is(err, ErrSubmissionNotFound) || errors.Is(err, ErrForbidden) {
+			status := http.StatusNotFound
+			if errors.Is(err, ErrForbidden) {
+				status = http.StatusForbidden
+			}
+			w.WriteHeader(status)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
 		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to grade submission"})
 		return
 	}
 
@@ -138,8 +185,29 @@ func (h *Handler) GetSubmissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	submJSON, err := h.service.GetSubmissions(r.Context(), assignmentID)
+	userID, ok := course.UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	role, ok := course.UserRoleFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	submJSON, err := h.service.GetSubmissions(r.Context(), assignmentID, userID, role)
 	if err != nil {
+		if errors.Is(err, ErrForbidden) {
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
+		if errors.Is(err, ErrAssignmentNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(ErrorResponse{Error: err.Error()})
+			return
+		}
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}

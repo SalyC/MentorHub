@@ -88,6 +88,9 @@ export function AdminPage() {
           <h1 className="font-display text-3xl text-ink">Админ-панель</h1>
         </div>
         <p className="mt-2 text-sm text-ink-soft">Управление пользователями и курсами MentorHub.</p>
+        <p className="mt-3 rounded border border-ochre-100 bg-ochre-50 px-4 py-3 text-sm text-ink" role="status">
+          Сейчас здесь демонстрационные данные. Изменения не сохраняются на сервере.
+        </p>
       </div>
 
       <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Разделы админ-панели">

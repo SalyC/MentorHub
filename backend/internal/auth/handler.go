@@ -3,7 +3,10 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 type Handler struct {
@@ -40,6 +43,11 @@ type UserResponse struct {
 }
 type ErrorResponse struct {
 	Error string `json:"error"`
+}
+
+type TelegramLinkResponse struct {
+	Code   string `json:"code"`
+	BotURL string `json:"bot_url"`
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {
@@ -190,4 +198,27 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func (h *Handler) GetTelegramLink(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value("userID").(uuid.UUID)
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	code, err := h.service.GenerateTelegramLinkCode(r.Context(), userID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to generate code"})
+		return
+	}
+
+	resp := TelegramLinkResponse{
+		Code:   code,
+		BotURL: fmt.Sprintf("https://t.me/mentorhub_notify_bot?start=%s", code),
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(resp)
 }

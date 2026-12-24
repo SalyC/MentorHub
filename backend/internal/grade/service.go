@@ -2,12 +2,24 @@ package grade
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/SalyC/mentorhub/backend/internal/auth"
 	"github.com/google/uuid"
 	"github.com/segmentio/kafka-go"
+)
+
+var (
+	ErrInvalidScore       = errors.New("score must be between zero and the assignment maximum")
+	ErrSubmissionNotFound = errors.New("submission not found")
+	ErrAssignmentNotFound = errors.New("assignment not found")
+	ErrCourseNotFound     = errors.New("course not found")
+	ErrInvalidMaxScore    = errors.New("assignment maximum score must be greater than zero")
+	ErrForbidden          = errors.New("user cannot manage this course")
 )
 
 type SubmissionGradedEvent struct {
@@ -28,7 +40,14 @@ type EventProducer interface {
 	WriteMessages(ctx context.Context, msgs ...kafka.Message) error
 }
 
-func (s *Service) CreateAssignment(ctx context.Context, courseID uuid.UUID, title, description string, maxScore int, deadline time.Time) (*Assignment, error) {
+func (s *Service) CreateAssignment(ctx context.Context, courseID, userID uuid.UUID, role auth.Role, title, description string, maxScore int, deadline time.Time) (*Assignment, error) {
+	if err := s.ensureCourseManager(ctx, courseID, userID, role); err != nil {
+		return nil, err
+	}
+	if maxScore <= 0 {
+		return nil, ErrInvalidMaxScore
+	}
+
 	assignment := Assignment{
 		ID:          uuid.New(),
 		CourseID:    courseID,
@@ -71,7 +90,10 @@ func (s *Service) SubmitAssignment(ctx context.Context, assignmentID, studentID 
 	return &subm, nil
 }
 
-func (s *Service) GetSubmissions(ctx context.Context, assignmentID uuid.UUID) ([]Submission, error) {
+func (s *Service) GetSubmissions(ctx context.Context, assignmentID, userID uuid.UUID, role auth.Role) ([]Submission, error) {
+	if err := s.ensureAssignmentManager(ctx, assignmentID, userID, role); err != nil {
+		return nil, err
+	}
 	subm, err := s.repo.GetSubmissionsByAssignmentID(ctx, assignmentID)
 	if err != nil {
 		return nil, fmt.Errorf("get submissions: %w", err)
@@ -79,8 +101,25 @@ func (s *Service) GetSubmissions(ctx context.Context, assignmentID uuid.UUID) ([
 	return subm, nil
 }
 
-func (s *Service) GradeSubmission(ctx context.Context, submissionID uuid.UUID, score int, feedback string) error {
+func (s *Service) GradeSubmission(ctx context.Context, submissionID, userID uuid.UUID, role auth.Role, score int, feedback string) error {
+	info, err := s.repo.GetSubmissionGradeInfo(ctx, submissionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrSubmissionNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("get submission grade info: %w", err)
+	}
+	if role != auth.RoleAdmin && (role != auth.RoleMentor || info.MentorID != userID) {
+		return ErrForbidden
+	}
+	if err := ValidateScore(score, info.MaxScore); err != nil {
+		return err
+	}
+
 	if err := s.repo.GradeSubmission(ctx, submissionID, score, feedback); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrSubmissionNotFound
+		}
 		return fmt.Errorf("grade submissions: %w", err)
 	}
 
@@ -102,5 +141,40 @@ func (s *Service) GradeSubmission(ctx context.Context, submissionID uuid.UUID, s
 		return fmt.Errorf("publish submission.graded: %w", err)
 	}
 
+	return nil
+}
+
+func (s *Service) ensureCourseManager(ctx context.Context, courseID, userID uuid.UUID, role auth.Role) error {
+	mentorID, err := s.repo.GetCourseMentorID(ctx, courseID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrCourseNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("get course mentor: %w", err)
+	}
+	if role != auth.RoleAdmin && (role != auth.RoleMentor || mentorID != userID) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func (s *Service) ensureAssignmentManager(ctx context.Context, assignmentID, userID uuid.UUID, role auth.Role) error {
+	mentorID, err := s.repo.GetAssignmentMentorID(ctx, assignmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrAssignmentNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("get assignment mentor: %w", err)
+	}
+	if role != auth.RoleAdmin && (role != auth.RoleMentor || mentorID != userID) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func ValidateScore(score, maxScore int) error {
+	if maxScore <= 0 || score < 0 || score > maxScore {
+		return fmt.Errorf("%w: allowed range is 0..%d", ErrInvalidScore, maxScore)
+	}
 	return nil
 }

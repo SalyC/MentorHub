@@ -2,6 +2,7 @@ package grade
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -23,8 +24,16 @@ const (
 	queryInsertSubmission = `INSERT INTO submissions (id, assignment_id, student_id, content, submitted_at) VALUES (:id, :assignment_id, :student_id, :content, :submitted_at)`
 
 	querySelectSubmissionsByAssignmentID = `SELECT * FROM submissions WHERE assignment_id = $1 ORDER BY submitted_at ASC`
-	queryGradeSubmission                 = `UPDATE submissions SET score = $1, feedback = $2, graded_at = NOW() WHERE id = $3`
+	querySubmissionGradeInfo             = `SELECT a.max_score, c.mentor_id FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id WHERE s.id = $1`
+	queryAssignmentMentorID              = `SELECT c.mentor_id FROM assignments a JOIN courses c ON c.id = a.course_id WHERE a.id = $1`
+	queryCourseMentorID                  = `SELECT mentor_id FROM courses WHERE id = $1`
+	queryGradeSubmission                 = `UPDATE submissions s SET score = $1, feedback = $2, graded_at = NOW() FROM assignments a WHERE s.id = $3 AND a.id = s.assignment_id AND $1 BETWEEN 0 AND a.max_score`
 )
+
+type SubmissionGradeInfo struct {
+	MaxScore int       `db:"max_score"`
+	MentorID uuid.UUID `db:"mentor_id"`
+}
 
 func (r *GradeRepository) CreateAssignment(ctx context.Context, assignment *Assignment) error {
 	_, err := r.db.NamedExecContext(ctx, queryInsertAssignment, assignment)
@@ -58,10 +67,41 @@ func (r *GradeRepository) GetSubmissionsByAssignmentID(ctx context.Context, assi
 	return submission, nil
 }
 
+func (r *GradeRepository) GetSubmissionGradeInfo(ctx context.Context, submissionID uuid.UUID) (SubmissionGradeInfo, error) {
+	var info SubmissionGradeInfo
+	if err := r.db.GetContext(ctx, &info, querySubmissionGradeInfo, submissionID); err != nil {
+		return SubmissionGradeInfo{}, fmt.Errorf("get submission grade info: %w", err)
+	}
+	return info, nil
+}
+
+func (r *GradeRepository) GetAssignmentMentorID(ctx context.Context, assignmentID uuid.UUID) (uuid.UUID, error) {
+	var mentorID uuid.UUID
+	if err := r.db.GetContext(ctx, &mentorID, queryAssignmentMentorID, assignmentID); err != nil {
+		return uuid.Nil, fmt.Errorf("get assignment mentor: %w", err)
+	}
+	return mentorID, nil
+}
+
+func (r *GradeRepository) GetCourseMentorID(ctx context.Context, courseID uuid.UUID) (uuid.UUID, error) {
+	var mentorID uuid.UUID
+	if err := r.db.GetContext(ctx, &mentorID, queryCourseMentorID, courseID); err != nil {
+		return uuid.Nil, fmt.Errorf("get course mentor: %w", err)
+	}
+	return mentorID, nil
+}
+
 func (r *GradeRepository) GradeSubmission(ctx context.Context, submissionID uuid.UUID, score int, feedback string) error {
-	_, err := r.db.ExecContext(ctx, queryGradeSubmission, score, feedback, submissionID)
+	result, err := r.db.ExecContext(ctx, queryGradeSubmission, score, feedback, submissionID)
 	if err != nil {
 		return fmt.Errorf("grade submission: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get graded row count: %w", err)
+	}
+	if rowsAffected == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }

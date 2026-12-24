@@ -6,8 +6,15 @@ import { Input } from "@/components/ui/Input"
 import { Card } from "@/components/ui/Card"
 import { ArrowLeft } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
-import { apiClient } from "@/lib/apiClient"
+import { apiClient, API_BASE_URL } from "@/lib/apiClient"
 import type { ChatMessage } from "@/types"
+import { toast } from "sonner"
+
+interface ChatSocketEvent {
+  type: "message" | "error"
+  message?: ChatMessage
+  error?: string
+}
 
 export function ChatPage() {
   const { courseId = "" } = useParams<{ courseId: string }>()
@@ -16,9 +23,11 @@ export function ChatPage() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
-  const [isConnected, setIsConnected] = useState(false)
+  const [connectionState, setConnectionState] = useState<"connecting" | "connected" | "disconnected">("connecting")
+  const [isSending, setIsSending] = useState(false)
   const ws = useRef<WebSocket | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const pendingMessage = useRef<string | null>(null)
 
   // Загружаем историю
   const historyQuery = useQuery({
@@ -29,7 +38,14 @@ export function ChatPage() {
 
   useEffect(() => {
     if (historyQuery.data) {
-      setMessages(historyQuery.data)
+      setMessages((currentMessages) => {
+        const messagesById = new Map(
+          [...historyQuery.data, ...currentMessages].map((message) => [message.id, message]),
+        )
+        return [...messagesById.values()].sort(
+          (first, second) => first.created_at.localeCompare(second.created_at),
+        )
+      })
     }
   }, [historyQuery.data])
 
@@ -39,29 +55,67 @@ export function ChatPage() {
 
   useEffect(() => {
     if (!accessToken || !courseId) return
-    const wsUrl = `ws://localhost:8080/api/ws/chat/${courseId}?token=${accessToken}`
+    setConnectionState("connecting")
+    const wsUrl = new URL(
+      `${API_BASE_URL.replace(/\/+$/, "")}/ws/chat/${encodeURIComponent(courseId)}`,
+    )
+    wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:"
+    wsUrl.searchParams.set("token", accessToken)
     const socket = new WebSocket(wsUrl)
     ws.current = socket
 
-    socket.onopen = () => setIsConnected(true)
+    socket.onopen = () => setConnectionState("connected")
     socket.onmessage = (event) => {
       try {
-        const newMessage = JSON.parse(event.data) as ChatMessage // <-- Используем ChatMessage
-        setMessages((prev) => [...prev, newMessage])
-      } catch (e) {
-        console.error("Failed to parse message:", e)
+        const socketEvent = JSON.parse(event.data) as ChatSocketEvent
+        if (socketEvent.type === "error") {
+          pendingMessage.current = null
+          setIsSending(false)
+          toast.error(socketEvent.error ?? "Не удалось отправить сообщение.")
+          return
+        }
+        if (!socketEvent.message) return
+
+        const newMessage = socketEvent.message
+        setMessages((prev) =>
+          prev.some((message) => message.id === newMessage.id)
+            ? prev
+            : [...prev, newMessage],
+        )
+        if (
+          newMessage.sender_id === user?.id &&
+          newMessage.content === pendingMessage.current
+        ) {
+          pendingMessage.current = null
+          setInput("")
+          setIsSending(false)
+        }
+      } catch {
+        toast.error("Получено сообщение в неизвестном формате.")
       }
     }
-    socket.onclose = () => setIsConnected(false)
+    socket.onclose = () => {
+      setConnectionState("disconnected")
+      pendingMessage.current = null
+      setIsSending(false)
+    }
+    socket.onerror = () => setConnectionState("disconnected")
 
-    return () => { socket.close() }
-  }, [courseId, accessToken])
+    return () => {
+      socket.close()
+      ws.current = null
+      pendingMessage.current = null
+      setIsSending(false)
+    }
+  }, [courseId, accessToken, user?.id])
 
   const sendMessage = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim() || !ws.current || ws.current.readyState !== WebSocket.OPEN) return
-    ws.current.send(JSON.stringify({ content: input }))
-    setInput("")
+    const content = input.trim()
+    if (!content || isSending || !ws.current || ws.current.readyState !== WebSocket.OPEN) return
+    pendingMessage.current = content
+    setIsSending(true)
+    ws.current.send(JSON.stringify({ content }))
   }
 
   if (!user) return <p className="text-danger">Войдите, чтобы общаться в чате.</p>
@@ -75,14 +129,36 @@ export function ChatPage() {
           </Button>
         </Link>
         <h1 className="font-display text-2xl text-ink">Чат курса</h1>
-        <span className={`ml-auto flex items-center gap-2 text-xs font-medium ${isConnected ? "text-green-600" : "text-red-500"}`}>
-          <span className={`h-2 w-2 rounded-full ${isConnected ? "bg-green-500" : "bg-red-500"}`} />
-          {isConnected ? "В сети" : "Подключение..."}
+        <span
+          className={`ml-auto flex items-center gap-2 text-xs font-medium ${
+            connectionState === "connected" ? "text-green-600" :
+              connectionState === "connecting" ? "text-ink-faint" : "text-red-500"
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className={`h-2 w-2 rounded-full ${
+            connectionState === "connected" ? "bg-green-500" :
+              connectionState === "connecting" ? "bg-ink-faint" : "bg-red-500"
+          }`} />
+          {connectionState === "connected" ? "В сети" :
+            connectionState === "connecting" ? "Подключаемся..." : "Нет соединения"}
         </span>
       </div>
 
       <Card className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-gray-50">
-        {messages.length === 0 && (
+        {historyQuery.isLoading && (
+          <p className="mt-10 text-center text-sm text-ink-faint" role="status">Загружаем историю чата...</p>
+        )}
+        {historyQuery.isError && (
+          <div className="mt-10 flex flex-col items-center gap-3 text-center text-sm text-danger" role="alert">
+            <p>Не удалось загрузить историю чата.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => historyQuery.refetch()}>
+              Попробовать снова
+            </Button>
+          </div>
+        )}
+        {historyQuery.isSuccess && messages.length === 0 && (
           <p className="text-center text-sm text-ink-faint mt-10">Сообщений пока нет. Начните общение!</p>
         )}
         {messages.map((msg) => {
@@ -107,10 +183,11 @@ export function ChatPage() {
           placeholder="Написать сообщение..." 
           value={input} 
           onChange={(e) => setInput(e.target.value)}
-          disabled={!isConnected}
+          maxLength={4000}
+          disabled={connectionState !== "connected" || isSending}
         />
-        <Button type="submit" disabled={!isConnected || !input.trim()}>
-          Отправить
+        <Button type="submit" disabled={connectionState !== "connected" || !input.trim() || isSending}>
+          {isSending ? "Отправляем..." : "Отправить"}
         </Button>
       </form>
     </div>

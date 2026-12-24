@@ -1,1 +1,1 @@
-ALTER TABLE users DROP COLUMN telegram_chat_id BIGINT;
+ALTER TABLE users DROP COLUMN IF EXISTS telegram_chat_id;

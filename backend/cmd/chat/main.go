@@ -9,6 +9,7 @@ import (
 	"github.com/SalyC/mentorhub/backend/internal/auth"
 	"github.com/SalyC/mentorhub/backend/internal/chat"
 	"github.com/SalyC/mentorhub/backend/internal/config"
+	"github.com/SalyC/mentorhub/backend/internal/course"
 	"github.com/SalyC/mentorhub/backend/internal/db"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -30,13 +31,16 @@ func main() {
 	tm := auth.NewTokenManager(cfg.JWT.Secret, cfg.JWT.AccessTTL, cfg.JWT.RefreshTTL)
 
 	hub := chat.NewHub()
-	go hub.Run()
+	go hub.Run(ctx)
 	repo := chat.NewChatRepository(dbConn)
-	handler := chat.NewHandler(hub, repo, tm)
+	handler := chat.NewHandler(hub, repo, tm, cfg.App.AllowedOrigins)
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /ws/chat/{courseID}", handler.HandleWebSocket)
-	mux.HandleFunc("GET /ws/chat/{courseID}/history", handler.GetHistory)
+	mux.Handle(
+		"GET /ws/chat/{courseID}/history",
+		course.AuthMiddleware(tm)(http.HandlerFunc(handler.GetHistory)),
+	)
 
 	log.Printf("Starting Chat Service on %s", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {

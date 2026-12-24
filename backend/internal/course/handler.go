@@ -1,9 +1,12 @@
 package course
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 
+	"github.com/SalyC/mentorhub/backend/internal/auth"
 	"github.com/google/uuid"
 )
 
@@ -40,7 +43,7 @@ func (h *Handler) CreateCourse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mentorUUID, ok := r.Context().Value("userID").(uuid.UUID)
+	mentorUUID, ok := UserIDFromContext(r.Context())
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -92,6 +95,33 @@ func (h *Handler) AddModule(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(ErrorResponse{Error: "invalid course ID format"})
+		return
+	}
+
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	role, ok := UserRoleFromContext(r.Context())
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	parentCourse, err := h.service.GetCourseByID(r.Context(), courseUUID)
+	if errors.Is(err, sql.ErrNoRows) {
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "course not found"})
+		return
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to get course"})
+		return
+	}
+	if role != auth.RoleAdmin && parentCourse.MentorID != userID {
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "only the course mentor or an admin can add modules"})
 		return
 	}
 

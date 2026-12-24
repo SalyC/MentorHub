@@ -31,6 +31,9 @@ func (m *mockUserRepository) GetByEmail(ctx context.Context, email string) (*Use
 func (m *mockUserRepository) GetByID(ctx context.Context, ID uuid.UUID) (*User, error) {
 	return m.user, m.err
 }
+func (m *mockUserRepository) SetTelegramLinkCode(ctx context.Context, userID uuid.UUID, code string) error {
+	return nil
+}
 
 func (p *mockProducer) WriteMessages(ctx context.Context, msgs ...kafka.Message) error {
 	return nil

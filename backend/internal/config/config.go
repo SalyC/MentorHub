@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -17,13 +18,14 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Env         string
-	Port        int
-	GatewayPort int
-	CoursePort  int
-	GradePort   int
-	LogLevel    string
-	ChatPort    int
+	Env            string
+	Port           int
+	GatewayPort    int
+	CoursePort     int
+	GradePort      int
+	LogLevel       string
+	ChatPort       int
+	AllowedOrigins []string
 }
 
 type DBConfig struct {
@@ -98,6 +100,10 @@ func Load() (*Config, error) {
 		CoursePort:  coursePort,
 		GradePort:   gradePort,
 		ChatPort:    chatPort,
+		AllowedOrigins: splitCSV(getEnvDefault(
+			"CORS_ALLOWED_ORIGINS",
+			"http://localhost:5173,http://127.0.0.1:5173",
+		)),
 	}
 
 	dbHost, err := getEnv("DB_HOST")
@@ -174,10 +180,7 @@ func Load() (*Config, error) {
 		RefreshTTL: refreshTTL,
 	}
 
-	telegramToken, err := getEnv("TELEGRAM_BOT_TOKEN")
-	if err != nil {
-		return nil, fmt.Errorf("telegram config: %w", err)
-	}
+	telegramToken := getEnvDefault("TELEGRAM_BOT_TOKEN", "")
 	telegramCfg := TelegramConfig{
 		BotToken: telegramToken,
 	}
@@ -190,4 +193,15 @@ func Load() (*Config, error) {
 		JWT:      jwtCfg,
 		Telegram: telegramCfg,
 	}, nil
+}
+
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if origin := strings.TrimSpace(part); origin != "" {
+			result = append(result, origin)
+		}
+	}
+	return result
 }

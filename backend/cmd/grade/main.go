@@ -38,13 +38,16 @@ func main() {
 	handler := grade.NewHandler(svc)
 	mux := http.NewServeMux()
 
-	mux.Handle("POST /assignments", course.AuthMiddleware(tm)(http.HandlerFunc(handler.CreateAssignment)))
+	authenticated := course.AuthMiddleware(tm)
+	mentorOrAdmin := course.RequireRoles(auth.RoleMentor, auth.RoleAdmin)
+	student := course.RequireRoles(auth.RoleStudent)
+	mux.Handle("POST /assignments", authenticated(mentorOrAdmin(http.HandlerFunc(handler.CreateAssignment))))
 	mux.HandleFunc("GET /assignments", handler.GetAssignments)
 
-	mux.Handle("POST /submissions", course.AuthMiddleware(tm)(http.HandlerFunc(handler.SubmitAssignment)))
-	mux.HandleFunc("GET /submissions", handler.GetSubmissions)
+	mux.Handle("POST /submissions", authenticated(student(http.HandlerFunc(handler.SubmitAssignment))))
+	mux.Handle("GET /submissions", authenticated(mentorOrAdmin(http.HandlerFunc(handler.GetSubmissions))))
 
-	mux.Handle("POST /submissions/{submissionID}/grade", course.AuthMiddleware(tm)(http.HandlerFunc(handler.GradeSubmission)))
+	mux.Handle("POST /submissions/{submissionID}/grade", authenticated(mentorOrAdmin(http.HandlerFunc(handler.GradeSubmission))))
 
 	log.Printf("Starting Grade Service on %s", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {

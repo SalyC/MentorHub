@@ -2,29 +2,17 @@ import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { apiClient } from "@/lib/apiClient"
 import { useAuth } from "@/hooks/useAuth"
-import { useAuthStore } from "@/store/authStore"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card"
 import { Button } from "@/components/ui/Button"
-import { Input } from "@/components/ui/Input"
 import { Send } from "lucide-react"
 
 export function ProfilePage() {
   const { user } = useAuth()
-  const updateUser = useAuthStore((state) => state.updateUser)
-  const [name, setName] = useState(user?.name ?? "")
-  const [telegramCode, setTelegramCode] = useState<string | null>(null)
-
-  const saveProfileMutation = useMutation({
-    mutationFn: () => apiClient.put("/users/me", { name }),
-    onSuccess: () => {
-      if (user) updateUser({ ...user, name })
-    },
-  })
+  const [telegramLink, setTelegramLink] = useState<{ code: string; bot_url: string } | null>(null)
 
   const requestTelegramCodeMutation = useMutation({
-    mutationFn: () =>
-      apiClient.post<{ code: string }>("/users/telegram/connect"),
-    onSuccess: (data) => setTelegramCode(data.code),
+    mutationFn: () => apiClient.get<{ code: string; bot_url: string }>("/auth/telegram/link"),
+    onSuccess: (data) => setTelegramLink(data),
   })
 
   if (!user) return null
@@ -39,25 +27,12 @@ export function ProfilePage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="name" className="text-sm font-medium text-ink">
-              Имя
-            </label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-ink">Email</span>
             <p className="text-sm text-ink-faint">{user.email}</p>
           </div>
-
-          <div>
-            <Button
-              size="sm"
-              onClick={() => saveProfileMutation.mutate()}
-              disabled={saveProfileMutation.isPending}
-            >
-              {saveProfileMutation.isPending ? "Сохраняем..." : "Сохранить изменения"}
-            </Button>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink">Роль</span>
+            <p className="text-sm text-ink-faint">{user.role}</p>
           </div>
         </CardContent>
       </Card>
@@ -75,9 +50,13 @@ export function ProfilePage() {
                 Привяжите Telegram, чтобы получать уведомления о проверке заданий и
                 сообщениях в чате.
               </p>
-              {telegramCode ? (
+              {telegramLink ? (
                 <p className="text-sm text-ink">
-                  Отправьте боту код: <span className="font-medium">{telegramCode}</span>
+                  Отправьте боту код{" "}
+                  <span className="font-medium">{telegramLink.code}</span>.{" "}
+                  <a className="font-medium text-pine underline" href={telegramLink.bot_url} target="_blank" rel="noreferrer">
+                    Открыть бота
+                  </a>
                 </p>
               ) : (
                 <Button
@@ -89,6 +68,11 @@ export function ProfilePage() {
                   <Send className="h-4 w-4" />
                   Получить код привязки
                 </Button>
+              )}
+              {requestTelegramCodeMutation.isError && (
+                <p className="text-sm text-danger" role="alert">
+                  Не удалось получить код. Попробуйте ещё раз.
+                </p>
               )}
             </>
           )}
