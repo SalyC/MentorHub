@@ -12,7 +12,8 @@ MentorHub — это веб-приложение, в котором:
 - **Менторы** создают курсы, добавляют уроки и задания, проверяют работы и общаются с учениками в чате.
 - **Администраторы** управляют пользователями, курсами и ролями.
 
-Система построена на микросервисной архитектуре с асинхронной обработкой событий через Kafka, кэшированием в Redis и уведомлениями в Telegram.
+Система построена на микросервисной архитектуре с асинхронной обработкой событий через Kafka,
+хранением refresh-токенов в Redis и уведомлениями в Telegram.
 
 ---
 
@@ -59,16 +60,16 @@ MentorHub — это веб-приложение, в котором:
 
 ### Backend
 - **Go 1.27.5+** — язык разработки (версия, указанная в `backend/go.mod`)
-- **chi** — HTTP-роутер
+- **chi** — маршрутизация Auth Service; остальные сервисы используют `net/http`
 - **pgx** + **sqlx** — работа с PostgreSQL
 - **go-redis** — клиент Redis
 - **kafka-go** — клиент Kafka
-- **zerolog** — структурированное логирование
+- **log** — стандартное логирование Go
 - **JWT** — аутентификация
 
 ### Инфраструктура
 - **PostgreSQL 16** — основная БД
-- **Redis 7** — кэш, сессии, pub/sub
+- **Redis 7** — хранение refresh-токенов
 - **Apache Kafka** (KRaft) — брокер сообщений
 - **Docker Compose** — локальная разработка
 
@@ -76,27 +77,33 @@ MentorHub — это веб-приложение, в котором:
 
 ## Архитектура
 
-Проект построен по принципам микросервисной архитектуры.
+Проект разделён на пять прикладных Go-сервисов и API Gateway. Gateway маршрутизирует запросы;
+аутентификацию и авторизацию выполняют сами сервисы.
 
 ### Сервисы
 | Сервис | Назначение |
 |---|---|
-| **API Gateway** | Единая точка входа, маршрутизация, проверка JWT |
+| **API Gateway** | Единая точка входа и reverse proxy к сервисам |
 | **Auth Service** | Регистрация, аутентификация, управление пользователями |
-| **Course Service** | CRUD курсов, модулей, материалов, заданий |
-| **Grade Service** | Сдача решений, проверка, оценки |
-| **Chat Service** | WebSocket-чат, публикация событий |
-| **Notification Service** | Обработка событий Kafka, отправка уведомлений в Telegram |
+| **Course Service** | CRUD курсов, модулей, материалов, записи и объявлений |
+| **Grade Service** | CRUD заданий, сдача решений, проверка и оценки |
+| **Chat Service** | WebSocket-чат, проверка участника и сохранение истории |
+| **Notification Service** | Kafka consumer оценок, Telegram bot и worker дедлайнов |
 
 ### Взаимодействие
 - Синхронные запросы — через **REST** (маршрутизируются Gateway).
-- Асинхронные события — через **Kafka**.
-- Кэш и обмен сообщениями между экземплярами — через **Redis**.
+- **Kafka** передаёт событие оценки из Grade Service в Notification Service; Auth Service также
+  публикует `user.registered`, для которого consumer пока не реализован.
+- **Redis** хранит refresh-токены и поддерживает logout/отзыв refresh-токена; общий cache и
+  межпроцессная рассылка чата сейчас не реализованы.
+- Chat Service рассылает WebSocket-сообщения через in-memory Hub одного экземпляра; история
+  сообщений сохраняется в PostgreSQL.
 
 ### Основные события Kafka
 | Топик | Описание |
 |---|---|
-| `submission.graded` | Grade Service публикует оценку; Notification Service отправляет её в Telegram |
+| `user.registered` | Публикуется Auth Service; consumer можно добавить для будущих интеграций |
+| `submission.graded` | Grade Service публикует оценку; Notification Service создаёт внутреннее уведомление и отправляет оценку в Telegram |
 
 Напоминания о дедлайнах запускаются периодическим worker-ом Notification Service и сохраняются
 как внутренние уведомления; при привязанном Telegram дополнительно отправляется сообщение.
@@ -123,10 +130,10 @@ mentorhub/
 │   │   ├── grade/
 │   │   ├── chat/
 │   │   ├── notification/
+│   │   ├── seed-demo/
 │   │   └── healthcheck/
 │   ├── internal/               # Приватный код
 │   │   ├── config/             # Конфигурация
-│   │   ├── logger/             # Логирование
 │   │   ├── db/                 # PostgreSQL
 │   │   ├── redisclient/        # Redis
 │   │   └── kafkaclient/        # Kafka
@@ -155,9 +162,11 @@ cd MentorHub
 
 ### 2. Запуск инфраструктуры
 
+В новом терминале из корня проекта:
+
 ```bash
 cd backend
-docker compose up -d
+docker compose up -d --wait
 ```
 
 Поднимутся PostgreSQL, Redis, Kafka и Kafka UI:
@@ -168,10 +177,12 @@ docker compose up -d
 
 ### 3. Настройка бэкенда
 
-```bash
+В другом терминале из корня проекта:
+
+```powershell
 cd backend
-cp .env.example .env
-# При необходимости отредактируй .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# При необходимости отредактируй .env; не перезаписывай существующий файл с настройками.
 go mod download
 go run ./cmd/healthcheck
 ```
@@ -190,6 +201,40 @@ migrate -path migrations -database "postgres://mentorhub:mentorhub@127.0.0.1:543
 ```bash
 go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 ```
+
+### 4.1. Чистое демо-окружение и тестовые данные
+
+> **Внимание:** `docker compose down -v` удаляет все данные в volumes этого Compose-проекта
+> (PostgreSQL, Redis и Kafka). Выполняйте только для локального демо, если эти данные можно
+> безвозвратно удалить.
+
+В PowerShell из папки `backend`:
+
+```powershell
+docker compose down -v
+docker compose up -d --wait
+migrate -path migrations -database "postgres://mentorhub:mentorhub@127.0.0.1:5433/mentorhub?sslmode=disable" up
+```
+
+Seed создаёт `admin@gmail.com`, `mentor@example.com`, `student@example.com`, один курс,
+модуль и задание с дедлайном через 6 часов. Он отказывается работать, если в БД уже есть
+пользователи, чтобы случайно не перезаписать реальные данные. Пароли передаются только через
+переменные окружения и хранятся в БД в виде bcrypt-хэшей:
+
+```powershell
+$env:DEMO_ADMIN_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host -Prompt "Demo admin password" -AsSecureString)).Password
+$env:DEMO_MENTOR_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host -Prompt "Demo mentor password" -AsSecureString)).Password
+$env:DEMO_STUDENT_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host -Prompt "Demo student password" -AsSecureString)).Password
+go run ./cmd/seed-demo
+Remove-Item Env:DEMO_ADMIN_PASSWORD, Env:DEMO_MENTOR_PASSWORD, Env:DEMO_STUDENT_PASSWORD
+```
+
+Пароли должны содержать 12–72 байта. По умолчанию студент намеренно остаётся
+неверифицированным: привяжите его через профиль и Telegram-бота, затем покажите ограничение
+записи до верификации. Для изолированного локального демо можно передать
+`DEMO_TELEGRAM_CHAT_ID` с вашим личным Telegram chat ID; тогда seed пометит студента
+верифицированным. Не используйте этот обход штатной привязки вне локального демо и не
+сохраняйте chat ID в репозитории.
 
 ### 5. Запуск фронтенда
 
@@ -269,24 +314,27 @@ Notification Service запускает long-polling бота, Kafka consumer о
 
 ## Статус проекта
 
-Проект в активной разработке. Текущий статус:
+Функции отмечены как готовые на уровне реализации; интеграционный прогон на чистом стенде
+и Telegram end-to-end всё ещё нужно выполнить перед публичной демонстрацией.
 
 - [x] Frontend: основные пользовательские, менторские и административные сценарии подключены к API
 - [x] Backend: Auth, Course, Grade, Chat и API Gateway
 - [x] Backend: Telegram-привязка, уведомления об оценках, дедлайнах и внутри приложения
-- [x] Backend: миграции для профилей, верификации, объявлений, уведомлений и файлов курса
+- [x] Backend: админка, enrollments, профили и Telegram-верификация
+- [x] Backend: объявления, материалы курса, удаление курсов по ролям
+- [x] Backend: уведомления об оценках и дедлайнах
+- [x] Backend: миграции `000001`–`000011`
 - [ ] Интеграционные/E2E-проверки полного сценария на отдельном окружении
-- [ ] Документация (UML, ER-диаграммы, описание архитектуры)
+- [x] Документация к защите: ER, Use Case, Sequence, Deployment, архитектура и демо-сценарий
+- [ ] OpenAPI-спецификация
 - [ ] Деплой
 
 ---
 
 ## Документация
 
-В разработке:
-- ER-диаграмма базы данных
-- UML Use Case, Sequence, Deployment
-- OpenAPI-спецификация API
-- Описание микросервисной архитектуры
+Материалы к защите: [docs/defense/README.md](docs/defense/README.md).
+
+В планах: OpenAPI-спецификация и production-развёртывание.
 
 ---
